@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>フィガロシミュレーター</title>
+<meta name="claude:search" content="灰茶と白の長毛猫の3Dモデルを、あらゆる角度から見るシミュレーター。輪をなぞって回り込み、顔・足・しっぽへ寄り、9方向を並べ、動作を止めて一コマずつ送り、毛を外し、夏毛と冬毛を切り替え、手元の写真と並べたり重ねたりする。明るい撮影スタジオ風。3Dモデルビューワー、ターンテーブル。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap');
+:root{color-scheme:light;--ink:#2b2522;--paper:#fbf8f4;--line:#d9d1c8;--nose:#c9695c}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:#cbc6bf;color:var(--ink);font:16px/1.45 'Zen Maru Gothic','Hiragino Maru Gothic ProN','Yu Gothic UI',sans-serif;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#stage{position:relative;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+h1{position:absolute;left:16px;top:12px;margin:0;font-size:22px;line-height:1.1;pointer-events:none}
+#photo{position:absolute;inset:0 50% 0 0;background:#1d1a18;display:none}
+#photo img{width:100%;height:100%;object-fit:contain;display:block}
+.side #photo{display:block}
+.side canvas{left:50%;width:50%}
+.side h1{display:none}
+.over #photo{display:block;inset:0;background:none;pointer-events:none}
+#cells{position:absolute;inset:0;display:none;grid-template:repeat(3,1fr)/repeat(3,1fr)}
+.grid #cells{display:grid}
+.grid h1{display:none}
+#cells button{border:0;border-radius:0;background:none;border-right:1px solid #fff8;border-bottom:1px solid #fff8;padding:6px 10px;display:flex;align-items:flex-start;justify-content:flex-start}
+#panel{background:var(--paper);padding:12px 16px 14px;display:grid;grid-template-columns:148px minmax(0,1fr);gap:4px 16px;max-height:56vh;overflow-y:auto}
+#dial{width:148px;height:148px;touch-action:none;cursor:pointer;display:block}
+#dial text{font:700 15px 'Zen Maru Gothic',sans-serif;fill:var(--ink);text-anchor:middle;dominant-baseline:central}
+h2{font-size:14px;margin:0 0 4px}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.wide{grid-column:1/-1}
+button,.file{min-height:44px;padding:0 13px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+button:focus-visible,input:focus-visible,#dial:focus-visible,.file:focus-within{outline:3px solid var(--nose);outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+label.r{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;font-size:15px;min-height:44px;flex:1 1 200px}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--nose)}
+#time{font-variant-numeric:tabular-nums;font-size:14px;min-width:6.5em;align-self:center}
+small{font-size:13px;color:#6a5f57}
+#load{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;background:#cbc6bf;transition:opacity .5s}
+#load.done{opacity:0;pointer-events:none}
+#bar{width:200px;height:8px;border-radius:4px;background:#aea79e;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--ink)}
+@media(min-width:900px){body{grid-template:minmax(0,1fr)/minmax(0,1fr) 340px}#panel{max-height:none;grid-template-columns:minmax(0,1fr);align-content:start;padding:20px}#dial{width:200px;height:200px;margin:0 auto 8px}h1{font-size:32px;left:24px;top:20px}}
+@media(max-width:480px){#panel{grid-template-columns:124px minmax(0,1fr);gap:2px 12px;max-height:50vh}#dial{width:124px;height:124px}button,.file{padding:0 10px;font-size:14px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head>
+<body>
+<main id="stage">
+  <div id="photo"><img id="img" alt="比べる写真"></div>
+  <h1>フィガロシミュレーター</h1>
+  <div id="cells"></div>
+  <div id="load"><span id="msg">フィガロを台にのせている</span><div id="bar"><i id="fill"></i></div></div>
+</main>
+<section id="panel" aria-label="操作">
+  <svg id="dial" viewBox="-100 -100 200 200" tabindex="0" role="slider" aria-label="回り込む向き" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0">
+    <circle r="96" fill="#ece6de"/><circle r="58" fill="#fbf8f4"/>
+    <g fill="#9a9087"><path d="M-3-26C-9-48 8-52 5-26Z" fill="#322d2a"/><ellipse cy="-4" rx="16" ry="27"/><ellipse cy="19" rx="15" ry="9" fill="#cfc3b6"/><path d="M-12 25-14 15-5 20M12 25 14 15 5 20"/><circle cy="30" r="12"/><path d="M-4 30 0 42 4 30Z" fill="#fff"/><circle cy="41" r="2" fill="#c9695c"/></g>
+    <g id="names"></g><g id="dot"><circle cy="77" r="17" fill="none" stroke="#c9695c" stroke-width="5"/></g>
+  </svg>
+  <div><h2>寄る・見上げる</h2><div class="row" id="parts"></div></div>
+  <div class="wide"><h2>動作</h2><div class="row" id="clips"></div>
+    <div class="row"><button id="play" aria-pressed="false">止める</button><button id="back" aria-label="一コマ戻す">◀ 1コマ</button><button id="next" aria-label="一コマ送る">1コマ ▶</button><button id="rate">速さ 1倍</button><span id="time"></span></div>
+    <label class="r"><span>時間</span><input type="range" id="scrub" min="0" max="1" step="0.001" value="0"></label></div>
+  <div class="wide"><h2>見え方</h2><div class="row"><button id="grid" aria-pressed="false">9方向を並べる</button><button id="spin" aria-pressed="false">自動で回す</button><button id="bare" aria-pressed="false">毛を外す</button></div>
+    <label class="r"><span>夏毛 → 冬毛</span><input type="range" id="fur" min="0" max="100" value="100"></label>
+    <div class="row"><label class="r"><span>光の向き</span><input type="range" id="sun" min="0" max="360" value="50"></label><label class="r"><span>明るさ</span><input type="range" id="lum" min="40" max="180" value="100"></label></div></div>
+  <div class="wide"><h2>写真と比べる</h2><div class="row"><label class="file">写真を選ぶ<input type="file" id="pick" accept="image/*"></label><button id="mode" hidden>重ねる</button><button id="shut" hidden>写真を外す</button></div>
+    <label class="r" id="mixr" hidden><span>写真の濃さ</span><input type="range" id="mix" min="0" max="100" value="45"></label><small>写真はこの端末の中だけで表示。どこにも送らない。</small></div>
+</section>
+<script type="module">
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { Figaro } from './figaro.js'
+const $ = (id) => document.getElementById(id), V = (...a) => new THREE.Vector3(...a), RAD = Math.PI / 180
+const on = (id) => $(id).ariaPressed === 'true', press = (id, v) => { $(id).ariaPressed = v }
+const stage = $('stage'), canvas = document.createElement('canvas')
+stage.prepend(canvas)
+
+const gl = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
+gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap; gl.shadowMap.autoUpdate = false
+gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.08
+gl.setPixelRatio(Math.min(devicePixelRatio, 2))
+const scene = new THREE.Scene()
+scene.background = new THREE.Color('#cbc6bf')
+scene.environment = new THREE.PMREMGenerator(gl).fromScene(new RoomEnvironment(), 0.04).texture
+scene.environmentIntensity = 0.6
+const key = new THREE.DirectionalLight('#fff3e2', 2.6), rim = new THREE.DirectionalLight('#eef1ff', 0.9)
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048)
+Object.assign(key.shadow.camera, { left: -0.7, right: 0.7, top: 0.7, bottom: -0.7, near: 0.1, far: 4 })
+key.shadow.bias = -0.0005; key.shadow.normalBias = 0.004; key.shadow.radius = 6
+scene.add(key, key.target, rim)
+// 台：影だけを受ける床。下から見上げると消える
+const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 64), new THREE.ShadowMaterial({ opacity: 0.3 }))
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true
+scene.add(floor)
+
+const cam = new THREE.PerspectiveCamera(24, 1, 0.02, 20)
+cam.position.set(0.9, 0.5, 2)
+const orbit = new OrbitControls(cam, canvas)
+Object.assign(orbit, { enableDamping: true, dampingFactor: 0.12, minDistance: 0.18, maxDistance: 5, zoomToCursor: true })
+
+const CLIPS = [['idle', '立つ'], ['walk', '歩く'], ['trot', '速歩'], ['run', '走る'], ['sit_down', '座って立つ'], ['sit', '座る'], ['lie', '香箱'], ['sleep', '寝る'], ['groom', '毛づくろい'], ['stretch', 'のび'], ['stretch_yawn', 'のび＋あくび'], ['yawn', 'あくび'], ['yawn_lie', 'あくび（香箱）'], ['jump', '跳ぶ']]
+const EIGHT = ['前', '左前', '左', '左後ろ', '後ろ', '右後ろ', '右', '右前']   // 猫から見た左右
+// 部位：骨、骨からのずれ、向き（度）、見下ろす角度（度）、写す半径（m）
+const PARTS = { 顔: ['head', [0, 0.012, 0.045], 0, 4, 0.10], 横顔: ['head', [0, 0.012, 0.03], 90, 2, 0.11], 前足: ['fingersL', [-0.03, 0.03, 0], 25, 14, 0.12], 後ろ足: ['toesL', [0, 0.05, -0.02], 100, 6, 0.13], しっぽ: ['tail6', [0, 0, 0], 145, 22, 0.28], 背中: ['spine2', [0, 0, 0], 180, 62, 0.32], 真上: [null, null, 180, 89.5, 0], 足の裏: [null, null, 0, -80, 0] }
+
+let cat, clip = 'idle', t = 0, rate = 1, tween = null, cell = 0, dirty = true
+const box = new THREE.Box3(), ball = { c: V(0, 0.16, -0.08), r: 0.42 }, p = V()
+const dir = (az, el) => V(Math.sin(az * RAD) * Math.cos(el * RAD), Math.sin(el * RAD), Math.cos(az * RAD) * Math.cos(el * RAD))
+const reach = (r, aspect) => r / Math.sin(cam.fov / 2 * RAD) / Math.min(1, aspect)
+const size = () => [canvas.clientWidth, canvas.clientHeight]
+const azimuth = () => { const d = p.copy(cam.position).sub(orbit.target); return (Math.atan2(d.x, d.z) / RAD + 360) % 360 }
+
+function measure() {
+  box.makeEmpty()
+  for (const n in cat.bones) box.expandByPoint(cat.bones[n].getWorldPosition(p))
+  box.expandByScalar(0.05); box.min.y = 0
+  box.getCenter(ball.c); ball.r = box.getSize(p).length() / 2 * 0.92
+}
+// 座る動作は、座って一息つき、立つところまで続けて見せる
+const SEQ = { sit_down: [['sit_down'], ['sit', 1], ['sit_up'], ['idle', 0.6]] }
+const parts = () => (SEQ[clip] ?? [[clip]]).map(([n, d]) => [n, d ?? cat.actions[n].getClip().duration])
+const length = () => parts().reduce((k, [, d]) => k + d, 0)
+function pose() {
+  const L = length()
+  let u = Math.min(t, L - 1e-4), name = clip
+  for (const [n, d] of parts()) { name = n; if (u < d) break; u -= d }
+  const a = cat.actions[name]
+  cat.mixer.stopAllAction(); a.reset().play(); a.paused = true; a.time = Math.max(0, u); cat.mixer.update(0)
+  for (const m of cat.irises) m.morphTargetInfluences[m.morphTargetDictionary.pupilWide] = 0.02
+  cat.object.updateMatrixWorld(true)
+  gl.shadowMap.needsUpdate = true; dirty = true
+  // 入りの動作（座りかけなど）の間は負になるので 0 とする
+  $('scrub').value = Math.max(0, t / L); $('time').textContent = `${Math.max(0, t).toFixed(2)} / ${L.toFixed(2)} 秒`
+}
+function fly(target, az, el, r) {
+  const [w, h] = size(), d = reach(r, w / h)
+  const from = new THREE.Spherical().setFromVector3(p.copy(cam.position).sub(orbit.target)), to = new THREE.Spherical().setFromVector3(dir(az, el).multiplyScalar(d))
+  to.theta = from.theta + Math.atan2(Math.sin(to.theta - from.theta), Math.cos(to.theta - from.theta))
+  tween = { k: matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : 0, from, to, a: orbit.target.clone(), b: target.clone() }
+  if (on('grid')) toggle('grid')
+}
+const whole = (az, el = 9) => fly(ball.c, az, el, ball.r)
+function toggle(id) {
+  press(id, !on(id)); dirty = true
+  if (id === 'grid') { stage.classList.toggle('grid', on('grid')); orbit.enabled = !on('grid'); cell = 0; if (on('grid')) press('spin', false) }
+  if (id === 'bare') cat.object.traverse((o) => { if (/^fur/.test(o.material?.name)) o.visible = !on('bare') })
+}
+function light() {
+  const a = $('sun').value * RAD, k = $('lum').value / 100
+  key.position.set(Math.sin(a) * 1.1, 1.35, Math.cos(a) * 1.1); rim.position.set(-Math.sin(a), 0.7, -Math.cos(a))
+  key.intensity = 2.6 * k; rim.intensity = 0.9 * k; scene.environmentIntensity = 0.6 * k
+  gl.shadowMap.needsUpdate = true; dirty = true
+}
+
+// --- 操作 ---
+$('names').innerHTML = EIGHT.map((n, i) => { const a = i * 45 * RAD; return `<text x="${(Math.sin(a) * 77).toFixed(1)}" y="${(Math.cos(a) * 77).toFixed(1)}">${n.replace('後ろ', '後')}</text>` }).join('')
+$('cells').innerHTML = [...EIGHT, '真上'].map((n, i) => `<button data-i="${i}">${n}</button>`).join('')
+$('parts').innerHTML = '<button id="all">全身</button>' + Object.keys(PARTS).map((n) => `<button data-p="${n}">${n}</button>`).join('')
+$('clips').innerHTML = CLIPS.map(([n, l]) => `<button id="c-${n}" data-c="${n}" aria-pressed="${n === clip}">${l}</button>`).join('')
+const turnTo = (az) => { tween = null; const s = new THREE.Spherical().setFromVector3(p.copy(cam.position).sub(orbit.target)); s.theta = az * RAD; cam.position.setFromSpherical(s).add(orbit.target); dirty = true }
+{
+  const dial = $('dial'); let drag = null
+  const at = (e) => { const b = dial.getBoundingClientRect(); return (Math.atan2(e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2) / RAD + 360) % 360 }
+  dial.addEventListener('pointerdown', (e) => { if (!cat) return; dial.setPointerCapture(e.pointerId); drag = { a: at(e), moved: false }; press('spin', false) })
+  dial.addEventListener('pointermove', (e) => { if (!drag) return; const a = at(e); if (drag.moved || Math.abs(Math.sin((a - drag.a) * RAD)) > 0.08) { drag.moved = true; if (on('grid')) toggle('grid'); turnTo(a) } })
+  dial.addEventListener('pointerup', () => { if (drag && !drag.moved) whole(Math.round(drag.a / 45) * 45); drag = null })
+  dial.addEventListener('pointercancel', () => { drag = null })
+}
+const pick = (n) => { clip = n; t = 0; for (const b of $('clips').children) b.ariaPressed = b.dataset.c === n; pose(); measure(); tween = null; const d = p.copy(cam.position).sub(orbit.target).clone(); orbit.target.copy(ball.c); cam.position.copy(ball.c).add(d) }
+const run = (v) => { press('play', !v); $('play').textContent = v ? '止める' : '動かす' }
+const step = (k) => { run(false); const L = length(); t = (t + k / 30 + L) % L; pose() }
+$('panel').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || !cat) return
+  if (b.dataset.c) return pick(b.dataset.c)
+  if (b.dataset.p) { const [bone, o, az, el, r] = PARTS[b.dataset.p]; press('spin', false); return bone ? (run(false), fly(cat.bones[bone].getWorldPosition(V()).add(V(...o)), az, el, r)) : whole(az, el) }
+  if (b.id === 'all') whole(35)
+  if (b.id === 'play') run(on('play'))
+  if (b.id === 'back') step(-1)
+  if (b.id === 'next') step(1)
+  if (b.id === 'rate') { rate = { 1: 0.5, 0.5: 0.25, 0.25: 1 }[rate]; b.textContent = `速さ ${{ 1: '1', 0.5: '1/2', 0.25: '1/4' }[rate]}倍` }
+  if (['grid', 'spin', 'bare'].includes(b.id)) toggle(b.id)
+  if (b.id === 'mode') { const over = stage.classList.toggle('over'); stage.classList.toggle('side', !over); b.textContent = over ? '並べる' : '重ねる'; $('mixr').hidden = !over; $('img').style.opacity = over ? $('mix').value / 100 : 1 }
+  if (b.id === 'shut') { stage.classList.remove('side', 'over'); $('img').removeAttribute('src'); for (const i of ['mode', 'shut', 'mixr']) $(i).hidden = true }
+})
+$('cells').addEventListener('click', (e) => { const i = e.target.dataset.i; if (i) i < 8 ? whole(i * 45) : whole(180, 89.5) })
+$('scrub').addEventListener('input', (e) => { run(false); t = e.target.value * length(); pose() })
+$('fur').addEventListener('input', (e) => { cat?.season(e.target.value / 100, true); gl.shadowMap.needsUpdate = true; dirty = true })
+for (const i of ['sun', 'lum']) $(i).addEventListener('input', light)
+$('mix').addEventListener('input', (e) => { $('img').style.opacity = e.target.value / 100 })
+$('pick').addEventListener('change', (e) => {
+  const f = e.target.files[0]; if (!f) return
+  URL.revokeObjectURL($('img').src); $('img').src = URL.createObjectURL(f); $('img').style.opacity = 1
+  stage.classList.remove('over'); stage.classList.add('side'); $('mode').textContent = '重ねる'
+  $('mode').hidden = $('shut').hidden = false; $('mixr').hidden = true; e.target.value = ''
+})
+addEventListener('keydown', (e) => {
+  if (!cat || /INPUT|BUTTON/.test(e.target.tagName)) return
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { if (on('grid')) toggle('grid'); turnTo(azimuth() + (e.key === 'ArrowRight' ? 15 : -15)); e.preventDefault() }
+  if (e.key === ' ') { run(on('play')); e.preventDefault() }
+})
+orbit.addEventListener('start', () => { tween = null; press('spin', false) })
+orbit.addEventListener('change', () => { dirty = true })
+
+const fit = () => { const [w, h] = size(); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); cell = 0; dirty = true }
+const ro = new ResizeObserver(fit); ro.observe(canvas)
+
+// --- 毎コマ ---
+let then = 0, hold = 0
+const mini = new THREE.PerspectiveCamera(24, 1, 0.02, 20)
+function frame(now) {
+  const dt = Math.min((now - then) / 1000, 0.1); then = now
+  const grid = on('grid'), moving = !on('play')
+  hold += dt * rate
+  // 並べる時は9枚を描き終えてから次のコマへ（重さは1枚分のまま）
+  if (moving && (!grid || cell === 0)) { const L = length(); t = (t + hold) % L; pose() }
+  if (!grid || cell === 0) hold = 0
+  if (grid) {
+    if (!dirty && cell === 0) return
+    dirty = false
+    if (cell === 0) measure()
+    const [w, h] = size(), i = cell, x = i % 3, y = 2 - Math.floor(i / 3), cw = w / 3, ch = h / 3
+    mini.aspect = cw / ch; mini.updateProjectionMatrix()
+    mini.position.copy(dir(i < 8 ? i * 45 : 180, i < 8 ? 9 : 89.5)).multiplyScalar(reach(ball.r, cw / ch)).add(ball.c); mini.lookAt(ball.c)
+    gl.setScissorTest(true); gl.setScissor(x * cw, y * ch, cw, ch); gl.setViewport(x * cw, y * ch, cw, ch)
+    gl.render(scene, mini); cell = (cell + 1) % 9
+    return
+  }
+  if (tween) {
+    tween.k = Math.min(1, tween.k + dt / 0.6)
+    const k = tween.k * tween.k * (3 - 2 * tween.k), { from: a, to: b } = tween, m = THREE.MathUtils.lerp
+    orbit.target.lerpVectors(tween.a, tween.b, k)
+    cam.position.setFromSphericalCoords(m(a.radius, b.radius, k), Math.max(0.005, Math.min(Math.PI - 0.005, m(a.phi, b.phi, k))), m(a.theta, b.theta, k)).add(orbit.target)
+    if (tween.k === 1) tween = null
+    dirty = true
+  }
+  orbit.autoRotate = on('spin'); orbit.autoRotateSpeed = 3
+  orbit.update(dt)
+  if (!dirty) return
+  dirty = false
+  const az = azimuth()
+  $('dot').setAttribute('transform', `rotate(${-az})`); $('dial').setAttribute('aria-valuenow', Math.round(az) % 360)
+  const [w, h] = size()
+  gl.setScissorTest(false); gl.setViewport(0, 0, w, h); gl.render(scene, cam)
+}
+
+const read = async (url, total) => {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(url)
+  const s = r.body.getReader(), parts = []
+  let n = 0
+  for (;;) { const { done, value } = await s.read(); if (done) break; parts.push(value); n += value.length; $('fill').style.width = Math.min(100, n / total * 100) + '%' }
+  return new Blob(parts).arrayBuffer()
+}
+try {
+  cat = await Figaro.open(await read('./figaro-web.bin', 3580061), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  scene.add(cat.object)
+  light(); fit(); pose(); measure(); whole(35); tween.k = 1
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) run(false); else press('spin', true)
+  Object.assign(window, { cat, frame, cam, orbit, toggle, run, pick, whole })
+  $('load').classList.add('done')
+  gl.setAnimationLoop(frame)
+} catch (e) { $('msg').textContent = '読み込めなかった。ページの再読み込みで直ることが多い。'; console.error(e) }
+</script>
+</body>
+</html>

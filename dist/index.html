@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>フィガロ</title>
+<meta name="claude:search" content="灰茶と白の長毛猫フィガロの3D。床をさわると歩いてきて、座る・香箱・寝る・毛づくろい・のび・ジャンプを頼める。夏毛と冬毛の切り替えつき。放っておくと気ままに過ごす、日の差す木の床の部屋。3D猫ビューワー、バーチャルペット。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap');
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:#cdb596;color:#3a2c22;font:16px/1.5 'Zen Maru Gothic','Hiragino Maru Gothic ProN','Yu Gothic UI',sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header{position:fixed;left:20px;top:16px;pointer-events:none}
+h1{margin:0;font-size:32px;line-height:1.1;font-weight:700}
+header p{margin:4px 0 0;font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;padding:12px 16px 18px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#fffaf2;color:#3a2c22;font:inherit;font-size:15px;font-weight:700;box-shadow:0 2px 0 #a98a68;cursor:pointer}
+button:active{transform:translateY(2px);box-shadow:none}
+button[aria-pressed=true]{background:#5c4636;color:#fffaf2}
+button:focus-visible{outline:3px solid #b98a14;outline-offset:2px}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;background:#cdb596;transition:opacity .6s}
+#load.done{opacity:0;pointer-events:none}
+#bar{width:200px;height:8px;border-radius:4px;background:#bfa686;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#5c4636}
+@media(max-width:480px){button{padding:0 12px;font-size:14px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header><h1>フィガロ</h1><p>床をさわると歩いてくる。二度さわると走る。</p></header>
+<nav id="nav"></nav>
+<div id="load"><span id="msg">フィガロを呼んでいる</span><div id="bar"><i id="fill"></i></div></div>
+<script type="module">
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { Figaro, Whim } from './figaro.js'
+const $ = (id) => document.getElementById(id)
+
+const gl = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+gl.shadowMap.enabled = true
+gl.shadowMap.type = THREE.PCFShadowMap
+gl.toneMapping = THREE.ACESFilmicToneMapping
+gl.toneMappingExposure = 1.08
+document.body.prepend(gl.domElement)
+const scene = new THREE.Scene()
+scene.background = new THREE.Color('#cdb596')
+scene.fog = new THREE.Fog('#cdb596', 2.6, 6)
+scene.environment = new THREE.PMREMGenerator(gl).fromScene(new RoomEnvironment(), 0.04).texture
+scene.environmentIntensity = 0.55
+const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 20)
+cam.position.set(0.95, 0.5, 1.55)
+const orbit = new OrbitControls(cam, gl.domElement)
+Object.assign(orbit, { enableDamping: true, enablePan: false, minDistance: 0.6, maxDistance: 3.4, maxPolarAngle: 1.53, minPolarAngle: 0.25 })
+orbit.target.set(0, 0.17, 0)
+
+// 午後の日差し
+const sun = new THREE.DirectionalLight('#ffe9cf', 2.7)
+sun.castShadow = true
+sun.shadow.mapSize.set(1024, 1024)
+Object.assign(sun.shadow.camera, { left: -0.6, right: 0.6, top: 0.6, bottom: -0.6, near: 0.1, far: 4 })
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.004; sun.shadow.radius = 6
+scene.add(sun, sun.target)
+const rim = new THREE.DirectionalLight('#dfe8ff', 0.9)
+rim.position.set(-0.7, 0.7, -0.9)
+scene.add(rim)
+
+// 木の床：板目を一枚の絵に描いて敷く
+{
+  const c = document.createElement('canvas'); c.width = c.height = 1024
+  const g = c.getContext('2d')
+  let seed = 7
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  for (let r = 0; r < 8; r++) for (let k = -1; k < 2; k++) {
+    const x = r * 128, y = k * 640 + rnd() * 500, l = 42 + rnd() * 8
+    g.fillStyle = `hsl(${31 + rnd() * 4} ${44 + rnd() * 8}% ${l}%)`; g.fillRect(x, y, 128, 1100)
+    for (let i = 0; i < 46; i++) { g.strokeStyle = `hsla(26,45%,${20 + rnd() * 20}%,${0.05 + rnd() * 0.12})`; g.lineWidth = 0.6 + rnd() * 1.6; const a = x + rnd() * 128, b = (rnd() - 0.5) * 10; g.beginPath(); g.moveTo(a, y); g.bezierCurveTo(a + b, y + 350, a - b, y + 700, a + b, y + 1100); g.stroke() }
+    g.fillStyle = 'hsla(24,40%,22%,.55)'; g.fillRect(x, y, 128, 2); g.fillRect(x, 0, 2, 1024)
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(12, 12); t.anisotropy = 8
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshStandardMaterial({ map: t, roughness: 0.62 }))
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true
+  scene.add(floor)
+}
+
+// 読み込み（受け取った量を表示）
+const read = async (url, size) => {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(url)
+  const s = r.body.getReader(), parts = []
+  let n = 0
+  for (;;) { const { done, value } = await s.read(); if (done) break; parts.push(value); n += value.length; $('fill').style.width = Math.min(100, n / size * 100) + '%' }
+  return new Blob(parts).arrayBuffer()
+}
+let cat, whim
+const asks = [['おすわり', 'sit'], ['香箱', 'lie'], ['ねんね', 'sleep'], ['毛づくろい', 'groom'], ['のび', 'stretch'], ['あくび', 'yawn'], ['ジャンプ', 'jump'], ['立つ', 'idle']]
+$('nav').innerHTML = asks.map(([t, n]) => `<button id="b-${n}">${t}</button>`).join('') + '<button id="free" aria-pressed="true">気まま</button><button id="coat">夏毛にする</button>'
+$('nav').addEventListener('click', (e) => {
+  const id = e.target.id
+  if (!cat || !id) return
+  if (id === 'coat') { const w = cat.winter < 0.5 ? 1 : 0; cat.season(w); e.target.textContent = w ? '夏毛にする' : '冬毛にする' }
+  else if (id === 'free') { const on = e.target.ariaPressed !== 'true'; e.target.ariaPressed = on; if (on) whim.wait = 0.5 }
+  else if (id.startsWith('b-')) { whim.hold(id === 'b-sleep' ? 40 : 16); cat.play(id.slice(2)) }
+})
+
+// さわった床へ来る。指やマウスは目で追う
+const ray = new THREE.Raycaster(), at = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3(), eye = new THREE.Vector3()
+let down = null, last = 0, seen = 0
+const aim = (e) => { const b = gl.domElement.getBoundingClientRect(); at.set((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2); ray.setFromCamera(at, cam) }
+gl.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY] })
+gl.domElement.addEventListener('pointermove', (e) => { aim(e); seen = 6 })
+gl.domElement.addEventListener('pointerup', (e) => {
+  if (!cat || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return
+  aim(e)
+  const p = ray.ray.intersectPlane(ground, hit)
+  if (!p || p.length() > 4.5) return
+  const twice = e.timeStamp - last < 350; last = e.timeStamp
+  whim.hold(12)
+  cat.goTo(p, twice ? 1.4 : undefined)
+})
+
+const fit = () => { const w = innerWidth, h = innerHeight; gl.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 38 : 28; cam.updateProjectionMatrix() }
+let dpr = Math.min(devicePixelRatio, 2)
+gl.setPixelRatio(dpr); fit(); addEventListener('resize', fit)
+
+const mid = new THREE.Vector3(), was = new THREE.Vector3()
+let then = 0, slow = 0
+const frame = (now, step) => {
+  const dt = step ?? Math.min((now - then) / 1000, 0.1); then = now
+  // 重い端末では解像度を下げて滑らかさを優先
+  slow = slow * 0.95 + (dt > 0.026 ? 0.05 : 0)
+  if (!step && slow > 0.6 && (dpr > 1 || cat.detail > 0.5)) { if (cat.detail > 0.5) cat.detail -= 0.25; else { dpr = Math.max(1, dpr - 0.25); gl.setPixelRatio(dpr); fit() } slow = 0 }
+  if ($('free').ariaPressed === 'true') whim.update(dt)
+  if ((seen -= dt) > 0) { ray.ray.at(cam.position.distanceTo(orbit.target) * 0.72, eye); eye.y = Math.max(eye.y, 0.03); cat.lookAt(eye) } else cat.lookAt(null)
+  cat.watch(cam.position)
+  cat.update(dt)
+  mid.set(cat.object.position.x, 0.17, cat.object.position.z)
+  // 跳んだら、見上げるように追う
+  const up = Math.max(0, cat.bones.hips.getWorldPosition(was).y - 0.25)
+  was.copy(orbit.target); orbit.target.lerp(mid, 1 - Math.exp(-dt * 2.5)); orbit.target.y = was.y + (mid.y + up * 0.85 - was.y) * (1 - Math.exp(-dt * 11))
+  cam.position.add(orbit.target).sub(was)
+  orbit.update()
+  sun.target.position.copy(mid); sun.position.set(mid.x + 0.75, 1.5, mid.z + 0.75)
+  gl.render(scene, cam)
+}
+try {
+  cat = await Figaro.open(await read('./figaro-web.bin', 3580061), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  cat.object.rotation.y = 0.35
+  // 毛は今日の日付に合わせる
+  cat.season(Figaro.seasonOf(), true); $('coat').textContent = cat.winter < 0.5 ? '冬毛にする' : '夏毛にする'
+  scene.add(cat.object)
+  whim = new Whim(cat, { radius: 0.9 })
+  Object.assign(window, { cat, whim, frame, cam, orbit })
+  cat.update(0.016)
+  gl.compile(scene, cam)
+  $('load').classList.add('done')
+  gl.setAnimationLoop((t) => frame(t))
+} catch (e) { $('msg').textContent = '読み込めなかった。ページの再読み込みで直ることが多い。'; console.error(e) }
+</script>
+</body>
+</html>
