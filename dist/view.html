@@ -101,13 +101,17 @@ scene.add(key, key.target, rim)
 const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 64), new THREE.ShadowMaterial({ opacity: 0.3 }))
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true
 scene.add(floor)
+// 椅子から降りる動きを見る時だけ出す台。高さ40.5cm、縁は猫の原点から20cm前
+const stool = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.405, 0.75), new THREE.MeshStandardMaterial({ color: '#a98f74', roughness: 0.8 }))
+stool.position.set(0, 0.2025, -0.175); stool.castShadow = stool.receiveShadow = true; stool.visible = false
+scene.add(stool)
 
 const cam = new THREE.PerspectiveCamera(24, 1, 0.02, 20)
 cam.position.set(0.9, 0.5, 2)
 const orbit = new OrbitControls(cam, canvas)
 Object.assign(orbit, { enableDamping: true, dampingFactor: 0.12, minDistance: 0.18, maxDistance: 5, zoomToCursor: true })
 
-const CLIPS = [['idle', '立つ'], ['walk', '歩く'], ['trot', '速歩'], ['run', '走る'], ['sit_down', '座って立つ'], ['sit', '座る'], ['lie', '香箱'], ['sleep', '寝る'], ['groom', '毛づくろい'], ['stretch', 'のび'], ['stretch_yawn', 'のび＋あくび'], ['yawn', 'あくび'], ['yawn_lie', 'あくび（香箱）'], ['jump', '跳ぶ']]
+const CLIPS = [['idle', '立つ'], ['walk', '歩く'], ['trot', '速歩'], ['run', '走る'], ['sit_down', '座って立つ'], ['sit', '座る'], ['lie', '香箱'], ['sleep', '寝る'], ['groom', '毛づくろい'], ['hop_off', '椅子から降りる'], ['stretch', 'のび'], ['stretch_yawn', 'のび＋あくび'], ['yawn', 'あくび'], ['yawn_lie', 'あくび（香箱）'], ['jump', '跳ぶ']]
 const EIGHT = ['前', '左前', '左', '左後ろ', '後ろ', '右後ろ', '右', '右前']   // 猫から見た左右
 // 部位：骨、骨からのずれ、向き（度）、見下ろす角度（度）、写す半径（m）
 const PARTS = { 顔: ['head', [0, 0.012, 0.045], 0, 4, 0.10], 横顔: ['head', [0, 0.012, 0.03], 90, 2, 0.11], 前足: ['fingersL', [-0.03, 0.03, 0], 25, 14, 0.12], 後ろ足: ['toesL', [0, 0.05, -0.02], 100, 6, 0.13], しっぽ: ['tail6', [0, 0, 0], 145, 22, 0.28], 背中: ['spine2', [0, 0, 0], 180, 62, 0.32], 真上: [null, null, 180, 89.5, 0], 足の裏: [null, null, 0, -80, 0] }
@@ -122,6 +126,7 @@ const azimuth = () => { const d = p.copy(cam.position).sub(orbit.target); return
 function measure() {
   box.makeEmpty()
   for (const n in cat.bones) box.expandByPoint(cat.bones[n].getWorldPosition(p))
+  if (clip === 'hop_off') box.max.z += cat.off.ahead * 0.8      // 着地する先まで入れる
   box.expandByScalar(0.05); box.min.y = 0
   box.getCenter(ball.c); ball.r = box.getSize(p).length() / 2 * 0.92
 }
@@ -135,6 +140,8 @@ function pose() {
   for (const [n, d] of parts()) { name = n; if (u < d) break; u -= d }
   const a = cat.actions[name]
   cat.mixer.stopAllAction(); a.reset().play(); a.paused = true; a.time = Math.max(0, u); cat.mixer.update(0)
+  const off = name === 'hop_off' && cat.off, k = off ? THREE.MathUtils.smoothstep(u, ...off.shift) : 0
+  cat.object.position.set(0, off ? off.drop * (1 - k) : 0, off ? off.ahead * k : 0); stool.visible = !!off
   cat.object.updateMatrixWorld(true)
   gl.shadowMap.needsUpdate = true; dirty = true
   // 入りの動作（座りかけなど）の間は負になるので 0 とする
@@ -264,7 +271,7 @@ const read = async (url, total) => {
   return new Blob(parts).arrayBuffer()
 }
 try {
-  cat = await Figaro.open(await read('./figaro-web.bin', 3591107), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  cat = await Figaro.open(await read('./figaro-web.bin', 3603004), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
   scene.add(cat.object)
   light(); fit(); pose(); measure(); whole(35); tween.k = 1
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) run(false); else press('spin', true)

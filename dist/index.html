@@ -158,7 +158,7 @@ const frame = (now, step) => {
   gl.render(scene, cam)
 }
 try {
-  cat = await Figaro.open(await read('./figaro-web.bin', 3591107), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  cat = await Figaro.open(await read('./figaro-web.bin', 3603004), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
   cat.object.rotation.y = 0.35
   // 毛は今日の日付に合わせる
   cat.season(Figaro.seasonOf(), true); $('coat').textContent = cat.winter < 0.5 ? '冬毛にする' : '夏毛にする'

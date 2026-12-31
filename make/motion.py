@@ -1046,6 +1046,116 @@ def jumping():
     return out
 
 
+HOP = dict(fps=60, drop=405.0, ahead=658.0)
+
+
+def off_seat(t):
+    """椅子の上（0）から床の上（1）へ、体の原点が移る割合。温室の台本も同じ式を使う。"""
+    a, b = HOP['shift']
+    u = np.clip((t - a) / (b - a), 0, 1)
+    return u * u * (3 - 2 * u)
+
+
+def weight_at(X):
+    """体の重心の目安（腰・胸・頭の重さの割合から）。"""
+    return 0.21 * X[I['hips']] + 0.21 * X[I['spine1']] + 0.45 * X[I['chest']] + 0.13 * X[I['head']]
+
+
+def hopping_off():
+    """椅子から降りる。上へは跳ばない。
+
+    縁へ寄って下をのぞく → 尻を高く残したまま、頭と前足が縁の下へ滑り出る → 後ろ足が縁を後ろへ軽く押す
+    → 重力で落ちて前足から着く → 胸が沈み、後ろ足が追いついて、勢いのまま前へ出て立つ。
+    重心の道すじを先に決め、姿勢をそこへ載せる。離れてから着くまでは、横は等速、縦は重力だけ。
+    値は、椅子の上の立ち位置を原点にした床からの長さで書き、最後に原点の移動を引く。
+    """
+    from scipy.interpolate import CubicHermiteSpline, PchipInterpolator
+    s = stand()
+    D, A = HOP['drop'], HOP['ahead']
+    zf, zh, f0, h0 = s['FL'][2], s['HL'][2], s['FL'][1], s['HL'][1]
+    t1, t2, end = 0.76, 0.85, 1.62           # 後ろ足が縁を離れる、前足が床に着く、立ち終わる
+    HOP.update(air=(t1, t2), shift=(0.52, 1.06))
+    G, T = 9810.0, t2 - t1
+    c0 = weight_at(np.array(solve(s)[1])) + [0, 0, D]
+    f1, z1, vf, vz = 312.0, 464.0, 1050.0, -800.0         # 離れる瞬間の重心と速さ。縦は初めから下向き
+    land = f1 + vf * T, z1 + vz * T - G * T * T / 2
+    # 時刻、前後、上下、前後の速さ、上下の速さ
+    way = np.array([
+        (0.0, c0[1], c0[2], 0, 0),
+        (0.36, 126, 575, 300, -140),
+        (0.56, 182, 530, 430, -300),
+        (t1, f1, z1, vf, vz),
+        (t2, *land, vf, vz - G * T),
+        (t2 + 0.11, land[0] + 82, 234, 560, -620),
+        (t2 + 0.21, land[0] + 128, 198, 420, -100),
+        (t2 + 0.40, A + c0[1] - 44, 201, 250, 60),
+        (end, A + c0[1], c0[2] - D, 0, 0)])
+    way = CubicHermiteSpline(way[:, 0], way[:, 1:3], way[:, 3:])
+
+    def fall(t):
+        if t1 < t < t2:
+            u = t - t1
+            return np.array([f1 + vf * u, z1 + vz * u - G * u * u / 2])
+        return way(min(t, end))
+
+    def carried(p, t):
+        """重心が道すじに載るよう、腰を動かす。"""
+        p['hips'][1:] += fall(t) - weight_at(np.array(solve(p)[1]))[1:]
+        return p
+
+    up, dn = D + zh, zh
+    e, c = 178, 172                          # 縁に置く前足（右、左）。座面の縁は 200
+    b, r = 104, 84                           # 縁を押す後ろ足（左、右）
+    n = land[0] + 98                         # 着地する前足（右。左は少し手前）
+    # 時刻、背のかたち（腰・背1・背2・胸・首1・首2・頭）、前足 左右、後ろ足 左右、足の傾き 左前・右前・左後・右後、そのほか
+    # 前足が ('肩', 前, 下) なら肩からの長さ
+    ks = [
+        (0.0, (3, -4, -3, 5, -27, -8, 33), (f0, up), (f0, up), (h0, up), (h0, up), (0, 0), (0, 0), (0, 0), (0, 0), {}),
+        # 降りる先をのぞき込みながら、縁へ足を運ぶ
+        (0.12, (0, -4, -3, 3, -36, -10, 18), (f0, up), (158, up + 20), (h0, up), (h0, up), (0, 0), (-12, -16), (6, 0), (6, 0), {}),
+        (0.24, (-4, -5, -4, 0, -42, -12, 8), (142, up + 14), (e, up), (-20, up + 22), (h0, up), (-10, -14), (0, 0), (-20, -14), (18, 0), dict(scapz=(6, 10))),
+        (0.36, (-9, -7, -5, -2, -42, -12, 4), (c, up), (e, up), (b, up), (-30, up + 24), (0, 0), (0, 0), (14, 0), (-20, -14), dict(scapz=(16, 16))),
+        # 前を低く、尻は高く。体重が縁の外へ移る
+        (0.47, (-20, -9, -7, -4, -36, -10, 6), (c, up), (e, up), (b, up), (r, up), (8, 0), (8, 0), (22, 0), (22, 0), dict(scapz=(26, 26), tail=tail(-8, -6, 0, 2, 0))),
+        # 前足が縁を越えて下へ滑り出る
+        (0.57, (-34, -9, -8, -4, -26, -6, 10), ('肩', 52, 112), ('肩', 60, 142), (b, up), (r, up), (-30, -24), (-24, -20), (20, 0), (20, 0), dict(scapz=(6, 0), tail=tail(2, -7, 0, 2, 0))),
+        (0.67, (-50, -6, -5, -2, -14, -2, 14), ('肩', 62, 176), ('肩', 66, 190), (b, up), (r, up), (-40, -20), (-38, -18), (6, 0), (6, 0), dict(scapz=(-10, -12), tail=tail(14, -7, 0, 2, 0))),
+        # 離れる瞬間：頭も前足も下。後ろ足は縁を後ろへ押すだけで、腰は上がらない
+        (t1, (-58, 0, 1, 2, -8, 0, 20), ('肩', 50, 196), ('肩', 54, 204), (b + 2, up + 2), (r + 4, up + 5), (-36, -8), (-32, -6), (-34, -8), (-40, -16), dict(scapz=(-14, -14), tail=tail(26, -6, 0, 1, 0))),
+        (t2, (-54, 2, 3, 3, -8, 0, 26), (n - 12, zf + 14), (n, zf), (b + 34, D + 14), (r + 30, D + 30), (-16, 0), (-8, 0), (-74, -58), (-80, -66), dict(scapz=(-6, -2), tail=tail(18, -7, 0, 0, 0))),
+        # 着地：前足で受けて胸が沈み、腰が上から追いつく
+        (t2 + 0.10, (-36, -3, 0, 3, -20, -2, 38), (n - 12, zf), (n, zf), (n - 214, 226), (n - 238, 250), (0, 0), (0, 0), (-46, -56), (-52, -62), dict(scapz=(28, 30), tail=tail(-4, -8, 0, 0, 0))),
+        (t2 + 0.19, (-10, -11, -8, -2, -24, -4, 40), (n - 12, zf), (n + 12, zf + 6), (n - 92, 62), (n - 118, 88), (6, 0), (8, 0), (-6, -18), (-14, -26), dict(scapz=(28, 26), tail=tail(-20, -9, 0, 1, 0))),
+        (t2 + 0.25, (2, -14, -11, -4, -24, -5, 40), (n + 8, zf + 10), (n + 70, zf + 22), (n - 58, dn), (n - 80, dn + 6), (-6, -8), (-14, -16), (18, 0), (16, 0), dict(scapz=(20, 16), squash=(0.94,), tail=tail(-20, -9, 0, 3, 0))),
+        # 勢いのまま、一歩ずつ前へ出て立つ
+        (t2 + 0.37, (6, -8, -7, 1, -26, -6, 36), (n + 84, zf + 22), (A + f0 - 24, zf), (n - 58, dn), (n - 80, dn), (-14, -16), (0, 0), (12, 0), (16, 0), dict(scapz=(6, 8))),
+        (t2 + 0.50, (4, -5, -4, 4, -27, -8, 34), (A + f0, zf), (A + f0 - 24, zf), (A + h0 - 24, dn + 18), (n - 80, dn + 4), (0, 0), (0, 0), (-18, -14), (22, 0), {}),
+        (t2 + 0.62, (3, -4, -3, 5, -27, -8, 33), (A + f0, zf), (A + f0 - 10, zf + 9), (A + h0, dn), (A + h0 - 44, dn + 20), (0, 0), (-6, -8), (0, 0), (-16, -12), {}),
+        (end, (3, -4, -3, 5, -27, -8, 33), (A + f0, zf), (A + f0, zf), (A + h0, dn), (A + h0, dn), (0, 0), (0, 0), (0, 0), (0, 0), {}),
+    ]
+    out = []
+    for t, back, FL, FR, HL, HR, a, q, g, h, more in ks:
+        p = P(s, **{k: (v, 0, 0) for k, v in zip(('hipsR', 'spine1', 'spine2', 'chest', 'neck1', 'neck2', 'head'), back)},
+              **{k + 'r': (*v, 0) for k, v in zip(('FL', 'FR', 'HL', 'HR'), (a, q, g, h))}, **more)
+        carried(p, t)
+        X = solve(p)[1]
+        for k, v in zip(('FL', 'FR', 'HL', 'HR'), (FL, FR, HL, HR)):
+            if v[0] == '肩':
+                j = X[I['upperarm' + k[1]]]; v = j[1] + v[1], j[2] - v[2]
+            p[k][1:] = v
+        out.append((t, p))
+    T_ = np.arange(int(round(end * HOP['fps'])) + 1) / HOP['fps']
+    cur = {k: PchipInterpolator([t for t, _ in out], np.stack([np.asarray(p[k], float) for _, p in out]))(np.minimum(T_, end)) for k in s}
+    fr = []
+    for i, t in enumerate(T_):
+        p = carried({k: v[i].copy() for k, v in cur.items()}, t)
+        u = off_seat(t)
+        for k in ('hips', *FEET):
+            p[k][1] -= A * u; p[k][2] -= D * (1 - u)
+        fr.append(p)
+    return fr
+
+
 @functools.lru_cache(1)      # 皮の調整・櫛入れ・書き出しで使い回す
 def clips():
     st, si, ly, sl = stand(), sitting(), lying(), sleeping()
@@ -1056,7 +1166,7 @@ def clips():
                 sit_down=seat(), sit=loop(si), sit_up=seat(1.3)[::-1],
                 lie_down=go(si, ly, 1.5, ['FL', 'FR', 'HL', 'HR']), lie=loop(ly, 4.6), lie_up=go(ly, si, 1.3, ['HL', 'HR', 'FL', 'FR']),
                 sleep_in=go(ly, sl, 2.4, ['FL', 'FR', 'HL', 'HR'], 8), sleep=loop(sl, 5.6, breath=1.5, sway=0.25), sleep_out=go(ly, sl, 1.8, ['FL', 'FR', 'HL', 'HR'], 8)[::-1],
-                groom=grooming(), stretch=stretching(), stretch_yawn=stretching(True), yawn=yawning(sitting()), yawn_lie=yawning(lying()), jump=jumping())
+                groom=grooming(), stretch=stretching(), stretch_yawn=stretching(True), yawn=yawning(sitting()), yawn_lie=yawning(lying()), jump=jumping(), hop_off=hopping_off())
 
 
 SPEED = dict(walk=0, trot=0, run=0)   # m/s。write で歩幅と周期から入れる
@@ -1071,7 +1181,7 @@ def write(g, nodes):
     SPEED.update(walk=0.315 / (round(0.8 * FPS) / FPS), trot=0.325 / (round(0.48 * FPS) / FPS), run=RUN['stride'] / 1000 / (round(RUN['cycle'] * RUN['fps']) / RUN['fps']))
     for name, fr in clips().items():
         n = len(fr)
-        t = g.acc((np.arange(n) / {'jump': JUMP['fps'], 'run': RUN['fps']}.get(name, FPS)).astype('f4'), 'SCALAR')
+        t = g.acc((np.arange(n) / {'jump': JUMP['fps'], 'hop_off': HOP['fps'], 'run': RUN['fps']}.get(name, FPS)).astype('f4'), 'SCALAR')
         q = np.empty((n, len(P0), 4)); h = np.empty((n, 3)); lid = np.empty(n); bl = np.empty((n, 2, 3)); sq = np.empty(n); tk = np.empty(n); fat = np.empty((n, 3, 3)); dome = np.empty((n, 2, 3)); nape = np.empty((n, 3)); flank = np.empty((n, 2, 3))
         for i, p in enumerate(fr):
             loc, X, W = solve(p)
@@ -1135,6 +1245,8 @@ def write(g, nodes):
             a['extras'] = dict(speed=round(SPEED[name], 3))
         if name == 'jump':
             a['extras'] = dict(air=[round(x, 4) for x in JUMP['air']], height=JUMP['height'] / 1000)
+        if name == 'hop_off':
+            a['extras'] = dict(air=list(HOP['air']), shift=list(HOP['shift']), drop=HOP['drop'] / 1000, ahead=HOP['ahead'] / 1000)
         g.j['animations'].append(a)
     print('clips', [x['name'] for x in g.j['animations']])
 

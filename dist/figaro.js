@@ -252,7 +252,7 @@ const EDGE = {
   lie: { sit: 'lie_up', sleep: 'sleep_in' },
   sleep: { lie: 'sleep_out' },
 }
-const FROM = { stretch: 'idle', stretch_yawn: 'idle', jump: 'idle', groom: 'sit', yawn: 'sit', yawn_lie: 'lie' }
+const FROM = { stretch: 'idle', stretch_yawn: 'idle', jump: 'idle', hop_off: 'idle', groom: 'sit', yawn: 'sit', yawn_lie: 'lie' }
 
 /**
  * フィガロ本体。
@@ -298,6 +298,7 @@ export class Figaro {
     for (const c of gltf.animations) {
       const a = this.actions[c.name] = this.mixer.clipAction(c)
       if (!LOOP[c.name]) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true }
+      if (c.name === 'hop_off') this.off = c.userData      // 椅子から降りる：原点が椅子の上から床へ移る区間と、高さ・距離
       if (c.name === 'jump') this.jump = c.userData?.air ? c.userData : { air: [0.74, 1.4399], height: 0.6 }
       this.pace[c.name] = c.userData?.speed ?? { walk: 0.39, trot: 0.68, run: 2.45 }[c.name]
     }
@@ -335,7 +336,7 @@ export class Figaro {
   on(event, fn) { (this.listeners[event] ??= []).push(fn); return this }
   #emit(event, x) { this.listeners[event]?.forEach((f) => f(x)) }
 
-  /** 動作を頼む。idle walk trot run sit lie sleep groom stretch yawn jump */
+  /** 動作を頼む。idle walk trot run sit lie sleep groom stretch yawn jump hop_off（高さ約40cmの椅子から降りる） */
   play(name, { height = 0.6, distance = 0.45, yawn = Math.random() < 0.4 } = {}) {
     if (name === 'stretch' && yawn) name = 'stretch_yawn'      // のびの途中で、ときどきあくび
     if (name === 'yawn' && (this.settles ?? this.pose) === 'lie') name = 'yawn_lie'      // 香箱のままあくび
@@ -519,6 +520,7 @@ export class Figaro {
     this.now = a
     this.name = name
     this.air.on = name === 'jump'
+    this.gone = 0
     this.air.t = 0
     this.#emit('action', name)
   }
@@ -586,6 +588,13 @@ export class Figaro {
       }
     }
 
+    // 椅子から降りる：動作に合わせて、原点を椅子の上から床へ移す
+    if (this.name === 'hop_off' && !this.part && this.off) {
+      const { shift: [a, b], drop, ahead } = this.off, u = THREE.MathUtils.smoothstep(this.now.time, a, b), d = (u - this.gone) * o.scale.x
+      this.gone = u
+      o.position.x += Math.sin(o.rotation.y) * ahead * d; o.position.z += Math.cos(o.rotation.y) * ahead * d; o.position.y -= drop * d
+    }
+
     // 体を曲がる方へしならせる
     const w = this.turn.x
     if (Math.abs(w) > 0.01) for (const n of ['spine1', 'spine2', 'chest']) this.#bend(n, 0, w * 0.055)
@@ -593,7 +602,7 @@ export class Figaro {
     // 視線：目が先に飛び、首と頭が追いかける
     o.updateMatrixWorld(true)
     let yaw = w * 0.16, pitch = 0
-    const can = awake && !/groom|sleep|stretch|jump|yawn/.test(this.name)
+    const can = awake && !/groom|sleep|stretch|jump|hop_off|yawn/.test(this.name)
     // ときどき自分から、見ている人の方を見る
     const M = this.meet
     if (this.viewer && can && !this.look && this.speed.x < 0.05) {
@@ -652,9 +661,9 @@ export class Figaro {
 
     // 尾と毛の慣性
     for (const b of this.tail.b) this.#keep(b)
-    const calm = /^(lie|sleep)/.test(this.pose) || this.name === 'jump' ? 0.15 : this.name === 'trot' || this.name === 'run' ? 0.2 : this.name === 'walk' ? 0.5 : 1.7
+    const calm = /^(lie|sleep)/.test(this.pose) || this.name === 'jump' || this.name === 'hop_off' ? 0.15 : this.name === 'trot' || this.name === 'run' ? 0.2 : this.name === 'walk' ? 0.5 : 1.7
     this.tail.life = damp(this.tail.life ?? calm, calm, 2, dt)
-    this.tense = damp(this.tense ?? 0, this.name === 'run' ? 1.6 : this.name === 'jump' || this.name === 'trot' ? 1 : 0, 6, dt)      // 走りでは尾に力が入り、付け根から波を送る
+    this.tense = damp(this.tense ?? 0, this.name === 'run' ? 1.6 : this.name === 'jump' || this.name === 'hop_off' || this.name === 'trot' ? 1 : 0, 6, dt)      // 走りでは尾に力が入り、付け根から波を送る
     this.hush = damp(this.hush ?? 0, this.name === 'walk' ? 0.8 * clamp((this.speed.x / o.scale.x / this.pace.walk - 1.05) / 0.25, 0, 1) : this.name === 'trot' ? 0.8 : 0, 4, dt)
     this.hold = damp(this.hold ?? 0, this.name === 'run' || this.name === 'trot' ? 1 : this.hush, 5, dt)
     this.tail.step(dt, o.getWorldPosition(Figaro.u).y, o.scale.x, this.tail.life, this.tense, this.hush, o.quaternion, this.hold)
