@@ -199,8 +199,8 @@ def lathe(prof, seg):
 
 def pupil_edge(a, open_):
     """瞳孔の縁。上は丸く、下はやや尖る縦長。open_: 0細い 0.5写真の開き 1丸い"""
-    w = np.interp(open_, [0, 0.5, 1], [0.085, 0.46, 0.80])
-    h = np.interp(open_, [0, 0.5, 1], [0.80, 0.68, 0.84])
+    w = np.interp(open_, [0, 0.5, 1], [0.030, 0.46, 0.80])
+    h = np.interp(open_, [0, 0.5, 1], [0.88, 0.68, 0.84])
     c, s = np.cos(a), np.sin(a)
     sharp = np.interp(open_, [0, 0.5, 1], [1.7, 1.18, 1.0])
     x = np.sign(c) * np.abs(c) ** np.where(s < 0, sharp, np.interp(open_, [0, 0.5, 1], [1.5, 1.0, 1.0])) * w

@@ -155,7 +155,7 @@ export function dress(root) {
 
 const STEP = 1 / 120
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
-const DARK = 0.35, BRIGHT = 7.5      // 瞳がいちばん開く光と、いちばん細くなる光（three.js の照明の強さで）
+const DARK = 0.35, BRIGHT = 5.5      // 瞳がいちばん開く光と、いちばん細くなる光（three.js の照明の強さで）
 const damp = (x, to, rate, dt) => to + (x - to) * Math.exp(-rate * dt)
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion
 
@@ -480,7 +480,7 @@ export class Figaro {
     dt = Math.max(0, dt)
     if ((E.wait -= dt) <= 0) { E.wait = 0.2; E.to = this.light ?? this.gauge() }
     E.x = E.x === null ? E.to : E.x + (E.to - E.x) * (1 - Math.exp(-dt / (E.to > E.x ? 0.25 : 1.1)))
-    return 0.95 - 0.88 * E.x
+    return 0.95 * (1 - E.x) ** 1.5
   }
 
   /** 見ている人（カメラ）の位置を毎コマ渡す。ときどき自分から見て、目が合うと瞳が一瞬だけぱっと開く。 */

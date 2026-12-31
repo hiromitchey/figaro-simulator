@@ -264,7 +264,7 @@ const read = async (url, total) => {
   return new Blob(parts).arrayBuffer()
 }
 try {
-  cat = await Figaro.open(await read('./figaro-web.bin', 3591130), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  cat = await Figaro.open(await read('./figaro-web.bin', 3591107), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
   scene.add(cat.object)
   light(); fit(); pose(); measure(); whole(35); tween.k = 1
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) run(false); else press('spin', true)
