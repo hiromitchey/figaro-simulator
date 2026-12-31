@@ -101,7 +101,7 @@ const read = async (url, size) => {
 }
 let cat, whim, night = 0, dusk = 0
 const day = new THREE.Color('#cdb596'), dark = new THREE.Color('#3a343b')
-const asks = [['おすわり', 'sit'], ['香箱', 'lie'], ['ねんね', 'sleep'], ['毛づくろい', 'groom'], ['のび', 'stretch'], ['あくび', 'yawn'], ['ジャンプ', 'jump'], ['立つ', 'idle']]
+const asks = [['おすわり', 'sit'], ['伏せ', 'lie_out'], ['香箱', 'lie'], ['ねんね', 'sleep'], ['毛づくろい', 'groom'], ['のび', 'stretch'], ['あくび', 'yawn'], ['ジャンプ', 'jump'], ['立つ', 'idle']]
 $('nav').innerHTML = asks.map(([t, n]) => `<button id="b-${n}">${t}</button>`).join('') + '<button id="free" aria-pressed="true">気まま</button><button id="coat">夏毛にする</button><button id="dim">部屋を暗くする</button>'
 $('nav').addEventListener('click', (e) => {
   const id = e.target.id
@@ -158,7 +158,7 @@ const frame = (now, step) => {
   gl.render(scene, cam)
 }
 try {
-  cat = await Figaro.open(await read('./figaro-web.bin', 3634918), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  cat = await Figaro.open(await read('./figaro-web.bin', 3665587), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
   cat.object.rotation.y = 0.35
   // 毛は今日の日付に合わせる
   cat.season(Figaro.seasonOf(), true); $('coat').textContent = cat.winter < 0.5 ? '冬毛にする' : '夏毛にする'

@@ -111,7 +111,7 @@ cam.position.set(0.9, 0.5, 2)
 const orbit = new OrbitControls(cam, canvas)
 Object.assign(orbit, { enableDamping: true, dampingFactor: 0.12, minDistance: 0.18, maxDistance: 5, zoomToCursor: true })
 
-const CLIPS = [['idle', '立つ'], ['walk', '歩く'], ['trot', '速歩'], ['run', '走る'], ['sit_down', '座って立つ'], ['sit', '座る'], ['lie', '香箱'], ['sleep', '寝る'], ['groom', '毛づくろい'], ['hop_off', '椅子から降りる'], ['turn_l135', '向きを変える'], ['turn_r112', '座ったまま向きを変える'], ['stretch', 'のび'], ['stretch_yawn', 'のび＋あくび'], ['yawn', 'あくび'], ['yawn_lie', 'あくび（香箱）'], ['jump', '跳ぶ']]
+const CLIPS = [['idle', '立つ'], ['walk', '歩く'], ['trot', '速歩'], ['run', '走る'], ['sit_down', '座って立つ'], ['sit', '座る'], ['lie_down', '伏せて香箱になる'], ['lie_out', '伏せ（前足を出す）'], ['lie', '香箱'], ['sleep', '寝る'], ['groom', '毛づくろい'], ['hop_off', '椅子から降りる'], ['turn_l135', '向きを変える'], ['turn_r112', '座ったまま向きを変える'], ['stretch', 'のび'], ['stretch_yawn', 'のび＋あくび'], ['yawn', 'あくび'], ['yawn_out', 'あくび（伏せ）'], ['yawn_lie', 'あくび（香箱）'], ['jump', '跳ぶ']]
 const EIGHT = ['前', '左前', '左', '左後ろ', '後ろ', '右後ろ', '右', '右前']   // 猫から見た左右
 // 部位：骨、骨からのずれ、向き（度）、見下ろす角度（度）、写す半径（m）
 const PARTS = { 顔: ['head', [0, 0.012, 0.045], 0, 4, 0.10], 横顔: ['head', [0, 0.012, 0.03], 90, 2, 0.11], 前足: ['fingersL', [-0.03, 0.03, 0], 25, 14, 0.12], 後ろ足: ['toesL', [0, 0.05, -0.02], 100, 6, 0.13], しっぽ: ['tail6', [0, 0, 0], 145, 22, 0.28], 背中: ['spine2', [0, 0, 0], 180, 62, 0.32], 真上: [null, null, 180, 89.5, 0], 足の裏: [null, null, 0, -80, 0] }
@@ -131,7 +131,7 @@ function measure() {
   box.getCenter(ball.c); ball.r = box.getSize(p).length() / 2 * 0.92
 }
 // 座る動作は、座って一息つき、立つところまで続けて見せる
-const SEQ = { sit_down: [['sit_down'], ['sit', 1], ['sit_up'], ['idle', 0.6]] }
+const SEQ = { lie_down: [['lie_down'], ['lie_out', 2.5], ['tuck'], ['lie', 2]], sit_down: [['sit_down'], ['sit', 1], ['sit_up'], ['idle', 0.6]] }
 const parts = () => (SEQ[clip] ?? [[clip]]).map(([n, d]) => [n, d ?? cat.actions[n].getClip().duration])
 const length = () => parts().reduce((k, [, d]) => k + d, 0)
 function pose() {
@@ -273,7 +273,7 @@ const read = async (url, total) => {
   return new Blob(parts).arrayBuffer()
 }
 try {
-  cat = await Figaro.open(await read('./figaro-web.bin', 3634918), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  cat = await Figaro.open(await read('./figaro-web.bin', 3665587), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
   scene.add(cat.object)
   light(); fit(); pose(); measure(); whole(35); tween.k = 1
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) run(false); else press('spin', true)

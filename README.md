@@ -10,10 +10,10 @@
 
 | ファイル | 内容 |
 |---|---|
-| `dist/figaro.glb` | 本体。約25万三角形、21.3MB。静止画・動画・大写し用 |
+| `dist/figaro.glb` | 本体。約25万三角形、21.9MB。静止画・動画・大写し用 |
 | `dist/view.html` | シミュレーター（入口のページ）。あらゆる角度から見る、止める、写真と比べる |
-| `dist/figaro-lite.glb` | 軽い版。約18万三角形、17.5MB。ブラウザ・スマホ・ゲーム用 |
-| `dist/figaro-web.bin` | 軽い版をさらに縮めた配信用。3.6MB。見た目と動きは同じ。three.js 専用 |
+| `dist/figaro-lite.glb` | 軽い版。約18万三角形、18.2MB。ブラウザ・スマホ・ゲーム用 |
+| `dist/figaro-web.bin` | 軽い版をさらに縮めた配信用。3.7MB。見た目と動きは同じ。three.js 専用 |
 | `dist/figaro.js` | three.js 用の動かす部品（材質、歩行、視線、まばたき、尾と毛の慣性） |
 | `dist/index.html` | 見本ページ |
 | `make/` | 素材を作り直すための道具一式 |
@@ -38,7 +38,7 @@ cat.update(dt)
 
 | 呼び方 | 動き |
 |---|---|
-| `cat.play('sit')` | `idle` `sit` `lie`（香箱）`sleep` `groom` `stretch`（4割はあくび入り。`{ yawn: true }` か `false` で指定）`yawn`（香箱中は香箱のまま）`jump` `walk` `trot` `run`。離れた姿勢へは、立つ・座るなどの間の動作を自動で通る |
+| `cat.play('sit')` | `idle` `sit` `lie_out`（前足を出した伏せ）`lie`（香箱。伏せて数秒してから、前足を片方ずつしまう）`sleep` `groom` `stretch`（4割はあくび入り。`{ yawn: true }` か `false` で指定）`yawn`（伏せ・香箱中はそのまま）`jump` `walk` `trot` `run`。離れた姿勢へは、立つ・座るなどの間の動作を自動で通る |
 | `cat.play('jump', { height: 1.2, distance: 0.8 })` | 高さと距離（m）を指定した跳躍（省略時 0.6 と 0.45）。滞空時間は重力から決まる |
 | `cat.play('hop_off')` | 高さ約40cmの椅子から降りる。`cat.object` を座面の高さに置いて呼ぶと、前へ約66cm、下へ40.5cm 動いて床に立つ |
 | `cat.play('turn_l135')` | その場で一度に向きを変える。足踏みはしない。立って左へ `turn_l45` `turn_l135`、座ったまま `turn_l112`（左）`turn_r112`（右）。数字は角度 |

@@ -251,6 +251,11 @@ def lying():
     return arr(p)
 
 
+def prone():
+    """前足を前に出した伏せ。香箱の手前の姿勢で、胴はほとんど同じ。ひじから先を床へ寝かせ、足先は少し前後にずらす。まだ少し起きている。"""
+    return arr(P(lying(), FL=(25, 126, 14), FR=(-23, 112, 14), FLr=(74, 0, 8), FRr=(74, 0, 8), scap=(24, 22), scapz=(4, 4), chest=(-7, 0, 0), neck1=(36, 0, 0)))
+
+
 def lay_tail(p, path):
     """尾を、床の上の道筋 path（点の列）に沿わせる。"""
     from scipy.optimize import least_squares
@@ -401,6 +406,71 @@ def seat(dur=1.5):
         p['tail'] = a['tail'] * (1 - v) + b['tail'] * v
         p['tail'][0, 0] = world - p['hipsR'][0]
         out.append(planted(p))
+    return out
+
+
+def lower(dur=1.9):
+    """座りから、前足を前へ歩かせて胸を下ろす。前足は出したまま。"""
+    a, b = sitting(), prone()
+    n = int(round(dur * FPS))
+    ramp = lambda t, t0, t1: ease((t - t0) / (t1 - t0))
+    STEP = dict(FR=[(0.03, 0.22, 0.42), (0.46, 0.66, 1.0)], FL=[(0.22, 0.44, 0.62), (0.66, 0.84, 1.0)], HL=[(0.52, 0.68, 1.0)], HR=[(0.70, 0.86, 1.0)])
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        u = ramp(t, 0.08, 0.98)
+        p = mixp(a, b, u)
+        for k in ('neck1', 'neck2', 'head'):
+            q = ramp(t, 0.0, 0.88)
+            p[k] = a[k] * (1 - q) + b[k] * q
+        for j in range(TAILS):
+            q = ease((t - 0.018 * j) / (1 - 0.018 * TAILS))
+            p['tail'][j] = a['tail'][j] * (1 - q) + b['tail'][j] * q
+        p['tail'][0, 0] = (a['tail'][0, 0] + a['hipsR'][0]) * (1 - u) + (b['tail'][0, 0] + b['hipsR'][0]) * u - p['hipsR'][0]
+        for k, steps in STEP.items():
+            at, z, was = 0.0, 0.0, 0.0
+            for t0, t1, to in steps:
+                q = ramp(t, t0, t1)
+                at += (to - was) * q; was = to
+                z += (6 if k[0] == 'H' else 15) * np.sin(np.pi * q)
+            p[k] = a[k] * (1 - at) + b[k] * at
+            p[k][2] += z
+            # 手首は、胸が床に近づいてから寝かせる
+            w = at if k[0] == 'H' else ramp(t, 0.40, 0.92)
+            p[k + 'r'] = a[k + 'r'] * (1 - w) + b[k + 'r'] * w
+            p[k + 'r'][1] -= 1.2 * z
+        out.append(planted(p))
+    return out
+
+
+TUCK = dict(FR=(0.35, 2.05), FL=(2.75, 4.45), end=5.2)      # 片方ずつしまう。間に一息おく（秒）
+
+
+def tucking(speed=1.0):
+    """前足を片方ずつ、胸の下へそっとしまって香箱になる。
+
+    反対のひじへ少し体重をあずけ、手首を軽く上げて足先を内へ返し、手首から先を胸の下へ敷く。ひじはほとんど動かさない。"""
+    a, b = prone(), lying()
+    hand = np.linalg.norm(P0[I['fingersL']] - P0[I['handL']])
+    wrist = lambda p, k: p[k] - [0, hand * np.sin(rad(p[k + 'r'][0])), -hand * np.cos(rad(p[k + 'r'][0]))]
+    out = []
+    for i in range(int(round(TUCK['end'] / speed * FPS)) + 1):
+        t = i / FPS * speed
+        p = mixp(a, b, ease((t - 0.3) / (TUCK['end'] - 0.6)))
+        for m, (k, side) in enumerate((('FL', 1), ('FR', -1))):
+            t0, t1 = TUCK[k]
+            x = np.clip((t - t0) / (t1 - t0), 0, 1)
+            q, up = ease(x), np.sin(np.pi * ease(x))
+            turn = a[k + 'r'] * (1 - q) + b[k + 'r'] * q
+            w = wrist(a, k) * (1 - q) + wrist(b, k) * q
+            tip = np.array([0, hand * np.sin(rad(turn[0])), -hand * np.cos(rad(turn[0]))])
+            w[2] = max(w[2], 15 + 3 * up - tip[2])       # 返す間、足先が床をかすめる高さまで手首を上げる
+            p[k] = w + tip
+            p[k + 'r'] = turn; p[k + 'r'][1] = turn[1] - 14 * up
+            p['scap'][m] = a['scap'][m] * (1 - q) + b['scap'][m] * q; p['scapz'][m] += 5 * up
+            lean = np.sin(np.pi * smooth_(t, t0 - 0.3, t1 + 0.35))
+            p['spine2'][2] += side * 1.6 * lean; p['chest'][2] += side * 2.2 * lean; p['head'][2] -= side * 2.6 * lean
+        out.append(p)
     return out
 
 
@@ -1226,15 +1296,15 @@ def turning(angle, dur, move, seated=False):
 
 @functools.lru_cache(1)      # 皮の調整・櫛入れ・書き出しで使い回す
 def clips():
-    st, si, ly, sl = stand(), sitting(), lying(), sleeping()
+    st, si, ly, pr, sl = stand(), sitting(), lying(), prone(), sleeping()
     walk = gait('walk', 0.8, 315, 0.65, dict(HL=0.0, FL=0.80, HR=0.5, FR=0.30), 26, back=4, ahead=8, low=13, bob=3.5, sway=9.0, flex=4.2, tilt=3.5, dip=1.5, tailwave=0.75, blade=14, reach=0.21)
     trot = gait('trot', 0.48, 325, 0.46, dict(HL=0.0, FR=0.04, HR=0.5, FL=0.54), 26, low=18, bob=2, lean=3, sway=3.5, flex=2.4, tilt=1.8, dip=0.8, tailwave=0.08, blade=9, bounce=2.2)
     run = gallop()
     return dict(idle=loop(st), walk=walk, trot=trot, run=run,
                 sit_down=seat(), sit=loop(si), sit_up=seat(1.3)[::-1],
-                lie_down=go(si, ly, 1.5, ['FL', 'FR', 'HL', 'HR']), lie=loop(ly, 4.6), lie_up=go(ly, si, 1.3, ['HL', 'HR', 'FL', 'FR']),
+                lie_down=lower(), lie_out=loop(pr, 4.6), tuck=tucking(), untuck=tucking(2.0)[::-1], out_up=lower(1.5)[::-1], lie=loop(ly, 4.6), lie_up=go(ly, si, 1.3, ['HL', 'HR', 'FL', 'FR']),
                 sleep_in=go(ly, sl, 2.4, ['FL', 'FR', 'HL', 'HR'], 8), sleep=loop(sl, 5.6, breath=1.5, sway=0.25), sleep_out=go(ly, sl, 1.8, ['FL', 'FR', 'HL', 'HR'], 8)[::-1],
-                groom=grooming(), stretch=stretching(), stretch_yawn=stretching(True), yawn=yawning(sitting()), yawn_lie=yawning(lying()), jump=jumping(), hop_off=hopping_off(), **{k: turning(*v) for k, v in TURN.items()})
+                groom=grooming(), stretch=stretching(), stretch_yawn=stretching(True), yawn=yawning(sitting()), yawn_lie=yawning(ly), yawn_out=yawning(pr), jump=jumping(), hop_off=hopping_off(), **{k: turning(*v) for k, v in TURN.items()})
 
 
 SPEED = dict(walk=0, trot=0, run=0)   # m/s。write で歩幅と周期から入れる

@@ -248,14 +248,15 @@ class Tail {
 }
 
 // 姿勢のつながり。離れた姿勢へは、間の動作を順に通って移る
-const LOOP = { idle: 1, sit: 1, lie: 1, sleep: 1, walk: 1, trot: 1, run: 1 }
+const LOOP = { idle: 1, sit: 1, lie_out: 1, lie: 1, sleep: 1, walk: 1, trot: 1, run: 1 }
 const EDGE = {
   idle: { sit: 'sit_down' },
-  sit: { idle: 'sit_up', lie: 'lie_down' },
-  lie: { sit: 'lie_up', sleep: 'sleep_in' },
+  sit: { idle: 'sit_up', lie_out: 'lie_down' },
+  lie_out: { sit: 'out_up', lie: 'tuck' },      // 前足を前に出した伏せ。香箱へはここから
+  lie: { sit: 'lie_up', lie_out: 'untuck', sleep: 'sleep_in' },
   sleep: { lie: 'sleep_out' },
 }
-const FROM = { stretch: 'idle', stretch_yawn: 'idle', jump: 'idle', hop_off: 'idle', turn_l45: 'idle', turn_l135: 'idle', turn_l112: 'sit', turn_r112: 'sit', groom: 'sit', yawn: 'sit', yawn_lie: 'lie' }
+const FROM = { stretch: 'idle', stretch_yawn: 'idle', jump: 'idle', hop_off: 'idle', turn_l45: 'idle', turn_l135: 'idle', turn_l112: 'sit', turn_r112: 'sit', groom: 'sit', yawn: 'sit', yawn_lie: 'lie', yawn_out: 'lie_out' }
 
 /**
  * フィガロ本体。
@@ -309,7 +310,7 @@ export class Figaro {
     }
     this.mixer.addEventListener('finished', (e) => e.action === this.now && this.#next())
     this.tail = new Tail(Array.from({ length: 12 }, (_, i) => this.bones['tail' + (i + 1)]))
-    this.pose = 'idle'          // いまの姿勢（idle / sit / lie / sleep）
+    this.pose = 'idle'          // いまの姿勢（idle / sit / lie_out / lie / sleep）
     this.queue = []
     this.listeners = {}
     this.now = this.actions.idle.play()
@@ -341,10 +342,11 @@ export class Figaro {
   on(event, fn) { (this.listeners[event] ??= []).push(fn); return this }
   #emit(event, x) { this.listeners[event]?.forEach((f) => f(x)) }
 
-  /** 動作を頼む。idle walk trot run sit lie sleep groom stretch yawn jump hop_off（高さ約40cmの椅子から降りる） turn_l45 turn_l135（立ってその場で左へ向きを変える） turn_l112 turn_r112（座ったまま左・右へ） */
+  /** 動作を頼む。idle walk trot run sit lie_out（前足を出した伏せ） lie（香箱。伏せてしばらくしてから前足をしまう） sleep groom stretch yawn jump hop_off（高さ約40cmの椅子から降りる） turn_l45 turn_l135（立ってその場で左へ向きを変える） turn_l112 turn_r112（座ったまま左・右へ） */
   play(name, { height = 0.6, distance = 0.45, yawn = Math.random() < 0.4 } = {}) {
     if (name === 'stretch' && yawn) name = 'stretch_yawn'      // のびの途中で、ときどきあくび
-    if (name === 'yawn' && (this.settles ?? this.pose) === 'lie') name = 'yawn_lie'      // 香箱のままあくび
+    const rest = this.settles ?? this.pose
+    if (name === 'yawn' && /^lie/.test(rest)) name = rest === 'lie' ? 'yawn_lie' : 'yawn_out'      // 伏せたままあくび
     if (name === 'walk' || name === 'trot' || name === 'run') return this.move(this.pace[name])
     this.want = 0
     this.goal = null
@@ -394,7 +396,7 @@ export class Figaro {
       if (up !== undefined) { const { air: [t0, t2], height: H } = this.jump, u = clamp((time - t0) / (t2 - t0), 0, 1); lift += k * (up - H) * 4 * u * (1 - u) }
     }
     for (const n in this.actions) if (!on.has(n)) this.actions[n].stop()
-    this.pose = this.settles = /^(lie|yawn_lie)/.test(this.name) ? 'lie' : /^sleep/.test(this.name) ? 'sleep' : /^(sit|groom|yawn)/.test(this.name) || this.turns[this.name]?.seated ? 'sit' : 'idle'
+    this.pose = this.settles = /^(lie_down|lie_out|yawn_out|untuck|out_up)$/.test(this.name) ? 'lie_out' : /^(lie|yawn_lie|tuck)/.test(this.name) ? 'lie' : /^sleep/.test(this.name) ? 'sleep' : /^(sit|groom|yawn)/.test(this.name) || this.turns[this.name]?.seated ? 'sit' : 'idle'
     this.air.on = false
     this.speed.x = this.pushed.speed * this.object.scale.x; this.turn.x = this.pushed.turn
     this.mixer.update(0)
@@ -404,7 +406,7 @@ export class Figaro {
   /** 座り姿にどれだけ近いか（0〜1）。座りかけ・立ちかけでは、動作の進みに合わせて変わる。 */
   #seated() {
     const u = smooth(this.now.time / this.now.getClip().duration)
-    return { sit_down: u, lie_up: u, sit_up: 1 - u, lie_down: 1 - u }[this.name] ?? (/^(sit|groom|yawn)$/.test(this.name) || this.turns[this.name]?.seated ? 1 : 0)
+    return { sit_down: u, lie_up: u, out_up: u, sit_up: 1 - u, lie_down: 1 - u }[this.name] ?? (/^(sit|groom|yawn)$/.test(this.name) || this.turns[this.name]?.seated ? 1 : 0)
   }
 
   /** なでる：strength 0〜1 で目を細め、side（-1〜1）の手のほうへ頭を寄せる。 */
@@ -512,13 +514,17 @@ export class Figaro {
     }
     this.queue = seen[end] ? [...seen[end]] : []
     if (FROM[name]) this.queue.push([name, FROM[name]])
+    // 伏せてすぐには前足をしまわない。しばらく出したまま、いつの間にか香箱になる
+    const i = this.queue.findIndex(([n]) => n === 'tuck')
+    if (i > 0 || i === 0 && !LOOP[this.name]) this.queue.splice(i, 0, ['lie_out', 'lie_out', 3 + Math.random() * 4])
     // 途中の動作は最後まで終えてから次へ
     if (LOOP[this.name] && this.queue.length) this.#next()
   }
 
   #next() {
     const step = this.queue.shift()
-    if (step) { this.settles = step[1]; this.#fade(step[0], LOOP[this.name] ? 0.22 : 0.08) }
+    this.linger = step?.[2] ?? 0
+    if (step) { this.settles = step[1]; if (LOOP[step[0]]) this.pose = step[1]; this.#fade(step[0], LOOP[this.name] ? 0.22 : 0.08) }
     else { this.pose = this.settles ?? this.pose; this.#fade(this.pose, 0.12); this.#emit('settle', this.pose) }
   }
 
@@ -581,7 +587,10 @@ export class Figaro {
     this.faces.forEach((m, i) => { m.morphTargetInfluences[0] = m.morphTargetInfluences[1] = this.lidded[i] })
     if (this.fluff.x !== this.winter) { this.fluff.step(this.winter, dt); if (Math.abs(this.fluff.x - this.winter) < 1e-3 && Math.abs(this.fluff.v) < 1e-3) this.fluff.x = this.winter }
     if (this.part) this.#act()
-    else { this.#walk(dt); this.mixer.update(dt) }
+    else {
+      if (this.linger > 0 && this.queue.length && (this.linger -= dt) <= 0) this.#next()
+      this.#walk(dt); this.mixer.update(dt)
+    }
     this.#wear()      // 動きのデータは座りの形も持つので、毛の季節は毎回あとから入れる
     const o = this.object, B = this.bones, awake = this.pose !== 'sleep' && this.settles !== 'sleep' || this.name === 'sleep_out'
 
@@ -646,7 +655,7 @@ export class Figaro {
     this.faces.forEach((m, i) => {
       const k = this.lidded[i] = m.morphTargetInfluences[0]
       // くつろいでいるほど、まぶたがわずかに下がる
-      const ease = (this.pose === 'lie' ? 0.24 : this.pose === 'sit' ? 0.13 : 0.08) * (1 - this.excite)
+      const ease = (/^lie/.test(this.pose) ? 0.24 : this.pose === 'sit' ? 0.13 : 0.08) * (1 - this.excite)
       m.morphTargetInfluences[0] = m.morphTargetInfluences[1] = Math.max(k, ease, 0.96 * (pet?.strength ?? 0), shut * shut * (3 - 2 * shut))
     })
     const closed = this.faces[0].morphTargetInfluences[0]
@@ -711,7 +720,7 @@ export class Whim {
     this.wait = 5 + Math.random() * 6
     if (c.pose === 'idle') { if (this.came && r < 0.75) c.play('sit'); else if (r < 0.12) c.play('stretch'); else roam(); this.came = false }
     else if (c.pose === 'sit') { if (r < 0.30) c.play('groom'); else if (r < 0.40) c.play('yawn'); else if (r < 0.60) c.play('lie'); else if (r < 0.7) c.blink(5); else roam() }
-    else if (c.pose === 'lie') { if (r < 0.2) c.play('yawn'); else if (r < 0.5) { c.play('sleep'); this.wait = 16 + Math.random() * 14 } else if (r < 0.65) c.blink(6); else if (r < 0.8) c.play('sit'); else roam() }
+    else if (/^lie/.test(c.pose)) { if (r < 0.2) c.play('yawn'); else if (r < 0.5) { c.play('sleep'); this.wait = 16 + Math.random() * 14 } else if (r < 0.65) c.blink(6); else if (r < 0.8) c.play('sit'); else roam() }
     else { c.play(r < 0.5 ? 'lie' : 'stretch') }
   }
 }
