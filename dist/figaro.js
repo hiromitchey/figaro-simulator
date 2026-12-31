@@ -256,7 +256,7 @@ const EDGE = {
   lie: { sit: 'lie_up', lie_out: 'untuck', sleep: 'sleep_in' },
   sleep: { lie: 'sleep_out' },
 }
-const FROM = { stretch: 'idle', stretch_yawn: 'idle', jump: 'idle', hop_off: 'idle', turn_l45: 'idle', turn_l135: 'idle', turn_l112: 'sit', turn_r112: 'sit', groom: 'sit', yawn: 'sit', yawn_lie: 'lie', yawn_out: 'lie_out' }
+const FROM = { stretch: 'idle', stretch_yawn: 'idle', jump: 'idle', hop_off: 'idle', turn_l36: 'idle', turn_l144: 'idle', turn_l112: 'sit', turn_r112: 'sit', groom: 'sit', yawn: 'sit', yawn_lie: 'lie', yawn_out: 'lie_out' }
 
 /**
  * フィガロ本体。
@@ -342,7 +342,7 @@ export class Figaro {
   on(event, fn) { (this.listeners[event] ??= []).push(fn); return this }
   #emit(event, x) { this.listeners[event]?.forEach((f) => f(x)) }
 
-  /** 動作を頼む。idle walk trot run sit lie_out（前足を出した伏せ） lie（香箱。伏せてしばらくしてから前足をしまう） sleep groom stretch yawn jump hop_off（高さ約40cmの椅子から降りる） turn_l45 turn_l135（立ってその場で左へ向きを変える） turn_l112 turn_r112（座ったまま左・右へ） */
+  /** 動作を頼む。idle walk trot run sit lie_out（前足を出した伏せ） lie（香箱。伏せてしばらくしてから前足をしまう） sleep groom stretch yawn jump hop_off（高さ約40cmの椅子から降りる） turn_l36 turn_l144（立ってその場で左へ向きを変える） turn_l112 turn_r112（座ったまま左・右へ） */
   play(name, { height = 0.6, distance = 0.45, yawn = Math.random() < 0.4 } = {}) {
     if (name === 'stretch' && yawn) name = 'stretch_yawn'      // のびの途中で、ときどきあくび
     const rest = this.settles ?? this.pose

@@ -1227,8 +1227,9 @@ def hopping_off():
 
 
 # その場で向きを変える動作。左が正の角度、秒、いっしょに移る量（左、前 mm。椅子の上で体の位置を直す分）、立ってか座ってか
-TURN = dict(turn_l45=(45, 0.60, (-30, -4), False), turn_l135=(135, 1.05, (27, 21), False),
-            turn_r112=(-112, 1.00, (-84, -171), True), turn_l112=(112, 1.00, (127, -142), True))
+TURN = dict(turn_l36=(36, 1.3, (-9, -4), False), turn_l144=(144, 3.2, (30, 17), False),
+            turn_r112=(-112, 2.7, (-64, -151), True), turn_l112=(112, 2.7, (116, -116), True))
+TURN_SHIFT = (0.10, 0.90)      # 原点が移り、回る区間（全体に対する割合）
 
 
 def twisted(p, by):
@@ -1240,10 +1241,10 @@ def twisted(p, by):
 
 
 def turning(angle, dur, move, seated=False):
-    """その場で一度に向きを変える。足踏みはしない。
+    """その場でゆっくり向きを変える。
 
-    頭が先に行き先を向き、上体がしなって前足が回り、腰が追って後ろ足が一歩ずつ。
-    踏み出すのは一本につき一度。腰ごと大きく移る時と、座ったまま回る時の前足だけ二度。
+    頭が先に行き先を向き、前足が小さな歩幅で弧を描き、腰と後ろ足が後から追う。一歩の長さは変えず、回る量に合わせて歩数を決める。
+    立って回る間は首を起こす。低いままだと頭が大きく外を回り、まわりの物に当たる。
     """
     s = sitting() if seated else stand()
     k = 1 if angle > 0 else -1
@@ -1252,40 +1253,49 @@ def turning(angle, dur, move, seated=False):
     yaw = lambda a, v: rot(0, a) @ np.asarray(v, float)
     mv = np.array([*move, 0.0])
     h0 = np.array([0, s['hips'][1], 0]); h1 = yaw(angle, h0) + mv      # 腰を軸に、前から回る。腰は後ろ足の踏み替えと一緒に移る
-    # 踏み替え：（始まり、終わり、どこからどこまで回るか）。前足は二本をほぼ続けて振り、後ろ足は片方ずつ
-    twice = {'F' + near: [(0.07, 0.32, 0, 0.50), (0.44, 0.66, 0.50, 1)], 'F' + far: [(0.18, 0.42, 0, 0.58), (0.56, 0.78, 0.58, 1)]}
-    steps = {'F' + near: [(0.09, 0.46, 0, 1)], 'F' + far: [(0.20, 0.56, 0, 1)], 'H' + far: [(0.36, 0.62, 0, 1)], 'H' + near: [(0.56, 0.84, 0, 1)]}
-    if seated:
-        steps.update(twice)
-    elif np.linalg.norm(h1 - h0) > 200:
-        steps.update({**twice, 'H' + far: [(0.26, 0.42, 0, 0.55), (0.56, 0.72, 0.55, 1)], 'H' + near: [(0.40, 0.56, 0, 0.62), (0.72, 0.88, 0.62, 1)]})
+    wide = 0 if seated else float(np.clip((abs(angle) - 60) / 84, 0, 1))
+    front, hind = lambda t: S(t, 0.03, 0.80), lambda t: S(t, 0.22, 0.95)
+    steps = {}
+    for a, order, curve, t0, t1, stride in (('F', (near, far), front, 0.05, 0.82, 230), ('H', (far, near), hind, 0.32, 0.95, 170)):
+        arc = np.linalg.norm(s[a + 'L'][:2] - h0[:2]) * abs(rad(angle)) + 0.5 * np.linalg.norm(h1 - h0) * (a == 'H')
+        n = max(1, int(np.ceil(arc / stride)))
+        slot = (t1 - t0) / (2 * n)
+        for m, side in enumerate(order):
+            ways, was = [], 0.0
+            for i in range(n):
+                b0 = t0 + slot * (2 * i + m)
+                to = 1.0 if i == n - 1 else float(curve(b0 + slot * 1.2))      # 着く頃より少し先の体の向きへ置く
+                ways.append((b0, min(b0 + slot * 1.25, 0.97), was, to)); was = to
+            steps[a + side] = ways
     fr = []
     for t in np.arange(int(round(dur * 60)) + 1) / 60 / dur:
         t = min(t, 1.0)
-        F, H, N = S(t, 0.04, 0.54), S(t, 0.16, 0.86), S(t, 0.0, 0.38)
-        u = S(t, 0.10, 0.84)                              # 体の原点。動かす側も同じ式を使う
-        up = np.sin(np.pi * t) ** (1.4 if seated else 1)
+        F, H, N = front(t), hind(t), S(t, 0.0, 0.52)
+        u = S(t, *TURN_SHIFT)                             # 体の原点。動かす側も同じ式を使う
+        up = S(t, 0, 0.26) * (1 - S(t, 0.76, 1))
         p = {a: np.array(b, float) for a, b in s.items()}
         if seated:                                        # 尻を少し浮かせ、前へ体重を移して回る
-            p['hipsR'][0] -= 17 * up; p['spine1'][0] += 5 * up; p['spine2'][0] += 7 * up
-            p['hips'][2] += 34 * up
+            p['hipsR'][0] -= 15 * up; p['spine1'][0] += 4 * up; p['spine2'][0] += 6 * up
+            p['hips'][2] += 20 * up
         else:
-            p['hips'][2] -= 9 * up; p['neck1'][0] -= 5 * up; p['head'][0] -= 4 * up
+            p['hips'][2] -= 11 * up; p['neck1'][0] += 48 * up; p['neck2'][0] += 10 * up; p['head'][0] -= 58 * up
         bend, look = angle * (F - H), float(np.clip(angle * (N - F), -42, 42))
         twisted(p, dict(spine1=0.34 * bend, spine2=0.36 * bend, chest=0.30 * bend, neck1=0.42 * look, neck2=0.26 * look, head=0.32 * look))
-        p['hipsR'][1], p['hipsR'][2] = angle * H, -k * 3.5 * up
-        g = S(t, 0.22, 0.84)
+        p['hipsR'][1], p['hipsR'][2] = angle * H, -k * 2.5 * up
+        g = S(t, 0.26, 0.93)
         p['hips'][:2] = ((1 - g) * h0 + g * h1)[:2]
+        if not seated:                                    # 大きく回る時は、腰が外へふくらまないよう内を通す
+            p['hips'][:2] += wide * 30 * np.sin(np.pi * S(t, 0.40, 0.97)) * yaw(angle, [-1, 0, 0])[:2]
         for foot, ways in steps.items():
             v, w = 0.0, 0.0
             for a, b, v0, v1 in ways:
                 if t > a:
                     v, w = v0 + (v1 - v0) * S(t, a, b), np.clip((t - a) / (b - a), 0, 1)
-            here = (1 - v) * h0 + v * h1 + yaw(angle * v, s[foot] - h0)      # 腰を中心に弧を描いて運ぶ
+            here = (1 - v) * h0 + v * h1 + yaw(angle * v, s[foot] - h0) * (1 - 0.11 * wide * (foot[0] == 'F') * np.sin(np.pi * v))      # 腰を中心に弧を描いて運ぶ
             q = np.sin(np.pi * w)
-            here[2] = s[foot][2] + (30 if foot[0] == 'F' else 14 if seated else 24) * q ** 0.8
+            here[2] = s[foot][2] + (20 if foot[0] == 'F' else 12 if seated else 16) * q ** 0.8
             p[foot] = here
-            p[foot + 'r'] = s[foot + 'r'] + [-16 * q, -18 * q, 0]
+            p[foot + 'r'] = s[foot + 'r'] + [-14 * q, -18 * q, 0]
         # 原点から見た形にする
         for n in ('hips', *FEET):
             p[n] = yaw(-angle * u, p[n] - mv * u)
@@ -1387,7 +1397,7 @@ def write(g, nodes):
             a['extras'] = dict(air=list(HOP['air']), shift=list(HOP['shift']), drop=HOP['drop'] / 1000, ahead=HOP['ahead'] / 1000)
         if name in TURN:
             d, sec, mv, sit = TURN[name]
-            a['extras'] = dict(turn=d, seated=sit, move=[x / 1000 for x in mv], shift=[round(0.10 * sec, 4), round(0.84 * sec, 4)])
+            a['extras'] = dict(turn=d, seated=sit, move=[x / 1000 for x in mv], shift=[round(x * sec, 4) for x in TURN_SHIFT])
         g.j['animations'].append(a)
     print('clips', [x['name'] for x in g.j['animations']])
 
