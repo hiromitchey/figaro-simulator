@@ -742,20 +742,6 @@ def on_head(p, q, off=9.0):
     return at_head(p, q[0] + off * unit(S.gradient(S.head, q)[0]))
 
 
-def index_to(p, q, near=60):
-    """左前足の人差し指側（親指のある内側）が点 q へ向くように、前足をひねる。猫はここをなめ、ここで顔をこする。"""
-    best = None
-    for tw in range(near - 60, near + 61, 5):
-        p['twist'][0] = tw
-        _, X, W = solve(p)
-        i = I['handL']; to = unit(q - 0.5 * (X[i] + X[I['fingersL']]))
-        e = 1 - W[i] @ np.array([-0.95, -0.30, 0.0]) @ to + 0.00003 * (tw - near) ** 2
-        if best is None or e < best[0]:
-            best = (e, tw)
-    p['twist'][0] = best[1]
-    return p
-
-
 def grooming():
     """前足をなめ、ぬれた前足で顔を洗う。
 
@@ -768,9 +754,10 @@ def grooming():
     from scipy.ndimage import gaussian_filter1d
     s = sitting()
     hy = s['hips'][1]
-    # 前足は床から口へ立てて運ぶ。頭を下げすぎると前腕が水平に突き出るので、なめる間は頭を高めに保つ
-    lick = P(s, hips=(-6, hy, 82), spine1=(-22, 0, 3), spine2=(-38, 2, 4), chest=(-26, 4, -5), neck1=(-5, 5, 3), neck2=(-18, 6, 3), head=(-17, 8, 6),
-             lid=(0.96,), ear=(-4, 3), twist=(85, 0), FLr=(112, 8, 24), grip=(1, 14, 40), nape=(3, -7))
+    # 前足はひねらず、手の甲を上にして、自分の側（顔の横の前あたり）へ伸ばす。首と頭がそちらを向いて、足の内側の横（人差し指の側面）をなめる。
+    # 足を体の真ん中へ寄せて口まで持ち上げると、人が手を口へ運ぶ形になる
+    lick = P(s, hips=(-6, hy, 82), spine1=(-24, 1, 2), spine2=(-43, 3, 2), chest=(-28, 5, -3), neck1=(-12, 13, 3), neck2=(-15, 18, 2), head=(-4, 22, -4),
+             lid=(0.96,), ear=(-4, 3), twist=(12, 0), FLr=(60, 8, 24), grip=(1, 20, 34), nape=(3, -7))
     duck = P(lick, hips=(-12, hy + 2, 80), spine1=(-24, 2, 6), spine2=(-42, 5, 9), chest=(-32, 8, -2), neck1=(-17, 8, 9), neck2=(-25, 6, 13), head=(-20, 4, 26), lid=(1.0,), nape=(-2, 4))
     over = P(lick, hips=(-11, hy + 1, 81), spine1=(-23, 1, 5), spine2=(-41, 4, 7), chest=(-31, 7, -3), neck1=(-15, 8, 8), neck2=(-24, 7, 11), head=(-22, 8, 21), lid=(1.0,), nape=(-1, 2))
     down = P(lick, hips=(-8, hy, 82), spine1=(-22, 0, 4), spine2=(-39, 3, 5), chest=(-28, 5, -4), neck1=(-10, 7, 5), neck2=(-22, 8, 7), head=(-20, 12, 12), lid=(1.0,))
@@ -779,7 +766,7 @@ def grooming():
     # 口に当たる点と、そこに足を横たえたときの足の向き（どちらも頭の座標）
     lip = S.snap(S.head, np.array([[2.0, 24.0, -37.0]]), 6)[0]; n = unit(S.gradient(S.head, lip[None])[0])
     rest = lip + 10.5 * n
-    lick['FL'] = at_head(lick, rest); index_to(lick, at_head(lick, lip), 80)
+    lick['FL'] = at_head(lick, rest)
     _, _, W = solve(lick)
     along = W[I['head']].T @ W[I['handL']] @ unit(P0[I['fingersL']] - P0[I['handL']])
 
@@ -831,6 +818,7 @@ def grooming():
     slide = sum(np.interp((T - t0) / d, [0, 0.12, 0.70, 1], [0, 1, -1, 0], 0, 0) for t0, d, _, _ in laps)
     slide = gaussian_filter1d(slide, 1.2)
     b0, b1, b2, b3 = (gaussian_filter1d(beat(x), 0.8) for x in (0.0, 0.03, 0.06, 0.09))
+    soft = gaussian_filter1d(np.clip(press, 0, 1), 3.0)
     for i, p in enumerate(out):
         p['spine2'][0] += 1.6 * b0[i]; p['chest'][0] += 2.4 * b0[i]; p['scapz'][0] += 3.0 * b0[i]; p['chest'][2] += 0.3 * turn[i]
         p['neck1'][0] += 4.5 * b1[i]; p['neck2'][0] += 5.0 * b2[i]; p['head'][0] += 8.0 * b3[i] - 4; p['head'][1] += turn[i]; p['head'][2] += 0.6 * turn[i]
@@ -843,27 +831,26 @@ def grooming():
         on = smooth_(T[i], 0.35, 0.98) * (1 - smooth_(T[i], end + 0.02, end + 0.72))
         p['FL'] = p['FL'] * (1 - on) + at_head(p, q) * on
         u = 4 * on * (1 - on); p['FL'] = p['FL'] + [2 * u, 14 * u, 26 * u]      # 上げ下ろしは胸の前を通る
-        p['grip'] = np.array([smooth_(on, 0.0, 0.35), 14 + 6 * slide[i] + 20 * u * (1 - 0.5 * on), 40])      # 持ち上げる間は手首の力が抜けて足先が垂れる
+        p['grip'] = np.array([smooth_(on, 0.0, 0.35), 14 + 26 * (1 - soft[i]) + 6 * slide[i] + 14 * u * (1 - 0.5 * on), 40 + 26 * (1 - soft[i])])      # 前へ出した足は手首と指の力が抜けて、足先が丸く垂れる
         # 耳は足に押されて前へ倒れる
         e = np.exp(-(np.linalg.norm(q - [40, -20, 40]) / 24) ** 2) * press[i]
         p['earL'] = np.array([-34 * e, 10 * e])
         p['lid'] = np.clip(p['lid'], 0, 1)
     ear = gaussian_filter1d(np.array([p['earL'] for p in out]), 1.5, axis=0)
-    # 前腕のひねり：なめる間は人差し指側を口へ、なでる間は人差し指側から肉球側にかけてを頭へ向ける
+    # 前腕のひねり：なめる間は足の内側の横を口へ、なでる間は内側から手のひら側にかけてを頭へ向ける。なめる時は顔のほうが足へ向くので、ひねりは少しで済む
     def turned(i, p):
         _, X, W = solve(p); H_ = W[I['head']]
         to = -H_ @ unit(S.gradient(S.head, path[i][None])[0])
         ax = unit(X[I['handL']] - X[I['forearmL']]); w = np.radians(p['twist'][0])
-        n = R.from_rotvec(-w * ax).as_matrix() @ W[I['handL']] @ np.array([-0.95 + 0.30 * soft[i], -0.30 - 0.46 * soft[i], 0.0])      # ひねる前の、当てる面
+        n = R.from_rotvec(-w * ax).as_matrix() @ W[I['handL']] @ unit(np.array([-0.97, 0.22, 0.08]) * (1 - soft[i]) + np.array([-0.70, -0.71, 0.0]) * soft[i])      # ひねる前の、当てる面
         n, to = unit(n - ax * (n @ ax)), unit(to - ax * (to @ ax))
         return np.degrees(np.arctan2(np.cross(n, to) @ ax, n @ to))
-    soft = gaussian_filter1d(np.clip(press, 0, 1), 3.0)
-    tws = np.full(N, 60.0)
+    tws = np.full(N, 12.0)
     for _ in range(3):
         for p, x in zip(out, tws):
             p['twist'] = np.array([x, 0.0])
         new = np.unwrap(np.radians([turned(i, p) for i, p in enumerate(out)])); new = np.degrees(new)
-        new = np.clip(new - 360 * np.round((np.median(new) - 60) / 360), -30, 115 + 25 * soft)
+        new = np.clip(new - 360 * np.round((np.median(new) - 20) / 360), -15, 38 + 77 * soft)
         g = np.array([p['grip'][0] for p in out])
         tws = gaussian_filter1d(new, 3.0, mode='nearest') * g + 14 * (1 - g)
     for p, x in zip(out, tws):

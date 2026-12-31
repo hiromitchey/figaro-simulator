@@ -68,7 +68,7 @@ small{font-size:13px;color:#6a5f57}
     <label class="r"><span>時間</span><input type="range" id="scrub" min="0" max="1" step="0.001" value="0"></label></div>
   <div class="wide"><h2>見え方</h2><div class="row"><button id="grid" aria-pressed="false">9方向を並べる</button><button id="spin" aria-pressed="false">自動で回す</button><button id="bare" aria-pressed="false">毛を外す</button></div>
     <label class="r"><span>夏毛 → 冬毛</span><input type="range" id="fur" min="0" max="100" value="100"></label>
-    <div class="row"><label class="r"><span>光の向き</span><input type="range" id="sun" min="0" max="360" value="50"></label><label class="r"><span>明るさ</span><input type="range" id="lum" min="40" max="180" value="100"></label></div></div>
+    <div class="row"><label class="r"><span>光の向き</span><input type="range" id="sun" min="0" max="360" value="50"></label><label class="r"><span>明るさ</span><input type="range" id="lum" min="6" max="260" value="100"></label></div></div>
   <div class="wide"><h2>写真と比べる</h2><div class="row"><label class="file">写真を選ぶ<input type="file" id="pick" accept="image/*"></label><button id="mode" hidden>重ねる</button><button id="shut" hidden>写真を外す</button></div>
     <label class="r" id="mixr" hidden><span>写真の濃さ</span><input type="range" id="mix" min="0" max="100" value="45"></label><small>写真はこの端末の中だけで表示。どこにも送らない。</small></div>
 </section>
@@ -135,7 +135,6 @@ function pose() {
   for (const [n, d] of parts()) { name = n; if (u < d) break; u -= d }
   const a = cat.actions[name]
   cat.mixer.stopAllAction(); a.reset().play(); a.paused = true; a.time = Math.max(0, u); cat.mixer.update(0)
-  for (const m of cat.irises) m.morphTargetInfluences[m.morphTargetDictionary.pupilWide] = 0.02
   cat.object.updateMatrixWorld(true)
   gl.shadowMap.needsUpdate = true; dirty = true
   // 入りの動作（座りかけなど）の間は負になるので 0 とする
@@ -158,6 +157,7 @@ function light() {
   const a = $('sun').value * RAD, k = $('lum').value / 100
   key.position.set(Math.sin(a) * 1.1, 1.35, Math.cos(a) * 1.1); rim.position.set(-Math.sin(a), 0.7, -Math.cos(a))
   key.intensity = 2.6 * k; rim.intensity = 0.9 * k; scene.environmentIntensity = 0.6 * k
+  scene.background.set('#cbc6bf').multiplyScalar(Math.min(1, k ** 0.8))
   gl.shadowMap.needsUpdate = true; dirty = true
 }
 
@@ -214,7 +214,7 @@ const fit = () => { const [w, h] = size(); gl.setSize(w, h, false); cam.aspect =
 const ro = new ResizeObserver(fit); ro.observe(canvas)
 
 // --- 毎コマ ---
-let then = 0, hold = 0
+let then = 0, hold = 0, iris = -1
 const mini = new THREE.PerspectiveCamera(24, 1, 0.02, 20)
 function frame(now) {
   const dt = Math.min((now - then) / 1000, 0.1); then = now
@@ -223,6 +223,9 @@ function frame(now) {
   // 並べる時は9枚を描き終えてから次のコマへ（重さは1枚分のまま）
   if (moving && (!grid || cell === 0)) { const L = length(); t = (t + hold) % L; pose() }
   if (!grid || cell === 0) hold = 0
+  // 瞳は明るさに慣れていく。止めていても動く
+  const open = cat.adapt(dt)
+  if (Math.abs(open - iris) > 0.002) { cat.iris(iris = open); dirty = true }
   if (grid) {
     if (!dirty && cell === 0) return
     dirty = false
@@ -261,7 +264,7 @@ const read = async (url, total) => {
   return new Blob(parts).arrayBuffer()
 }
 try {
-  cat = await Figaro.open(await read('./figaro-web.bin', 3580061), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  cat = await Figaro.open(await read('./figaro-web.bin', 3591130), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
   scene.add(cat.object)
   light(); fit(); pose(); measure(); whole(35); tween.k = 1
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) run(false); else press('spin', true)

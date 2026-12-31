@@ -155,6 +155,7 @@ export function dress(root) {
 
 const STEP = 1 / 120
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
+const DARK = 0.35, BRIGHT = 7.5      // 瞳がいちばん開く光と、いちばん細くなる光（three.js の照明の強さで）
 const damp = (x, to, rate, dt) => to + (x - to) * Math.exp(-rate * dt)
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion
 
@@ -313,9 +314,10 @@ export class Figaro {
     this.goal = null
     this.look = null
     this.gaze = { yaw: new Spring(11, 0.9), pitch: new Spring(11, 0.9), eye: new Spring(32, 0.9), eyeUp: new Spring(32, 0.9) }
-    this.light = 0.55           // 明るさ 0（暗い＝瞳が丸い）〜1（まぶしい＝細い）
+    this.light = null           // 明るさ 0（暗い＝瞳が丸い）〜1（まぶしい＝細い）。null なら、まわりの照明から自分で測る
+    this.lit = { x: null, to: 0.55, wait: 0, list: null, age: 0 }      // 目が慣れている明るさ、いまの明るさ、次に測るまで、照明の一覧
     this.excite = 0
-    this.pupil = new Spring(7, 0.9)
+    this.pupil = new Spring(18, 0.95)
     this.viewer = null          // 見ている人の目の位置
     this.meet = { on: 0, off: 9, age: 9, blink: 0, glance: 0, next: 3 }
     this.lid = { at: 2, t: 9, slow: 1 }
@@ -436,7 +438,52 @@ export class Figaro {
     return m < 2 ? 1 : m < 5 ? 1 - (m - 2) / 3 : m < 8.5 ? 0 : m < 11 ? (m - 8.5) / 2.5 : 1
   }
 
-  /** 見ている人（カメラ）の位置を毎コマ渡す。ときどき自分から見て、目が合うと瞳がぎゅっと開いて戻る。 */
+  /** 顔に届く光の強さを、場面の照明から見積もって 0（真っ暗）〜1（まぶしい）で返す。明るさの感じ方は対数。影は数えない。 */
+  gauge() {
+    const { bones: B, lit: E, object: o } = this
+    let top = o
+    while (top.parent) top = top.parent
+    if (!E.list || --E.age < 0) { E.list = []; E.age = 20; top.traverse((l) => { if (l.isLight) E.list.push(l) }) }
+    const eye = Figaro.v.setFromMatrixPosition(B.head.matrixWorld), ahead = Figaro.w.set(0, 0, 1).applyQuaternion(B.head.getWorldQuaternion(Figaro.q)), to = Figaro.u
+    let sum = top.environment ? 2.2 * (top.environmentIntensity ?? 1) : 0
+    for (const l of E.list) {
+      let k = l.intensity * (0.2126 * l.color.r + 0.7152 * l.color.g + 0.0722 * l.color.b)
+      for (let a = l; a && k; a = a.parent) if (!a.visible) k = 0
+      if (!k) continue
+      if (l.isDirectionalLight || l.isPointLight || l.isSpotLight) {
+        to.setFromMatrixPosition(l.matrixWorld)
+        if (l.isDirectionalLight) to.sub(Figaro.n.setFromMatrixPosition(l.target.matrixWorld))
+        else {
+          to.sub(eye)
+          const d = to.length()
+          k *= Math.max(d, 0.01) ** -l.decay * (l.distance ? clamp(1 - (d / l.distance) ** 4, 0, 1) ** 2 : 1)
+          if (l.isSpotLight) k *= clamp((-to.normalize().dot(Figaro.n.setFromMatrixPosition(l.target.matrixWorld).sub(Figaro.m.setFromMatrixPosition(l.matrixWorld)).normalize()) - Math.cos(l.angle)) / (Math.cos(l.angle * (1 - l.penumbra)) - Math.cos(l.angle) + 1e-4), 0, 1)
+        }
+        k *= 0.3 + 0.7 * Math.max(0, to.normalize().dot(ahead))      // 正面から来る光ほどまぶしい
+      }
+      sum += k
+    }
+    return clamp(Math.log2(sum / DARK) / Math.log2(BRIGHT / DARK), 0, 1)
+  }
+
+  /** 瞳の開き。0 細い縦線 〜 0.5 縦長 〜 1 まん丸。ふだんは update が決める。 */
+  iris(open) {
+    for (const m of this.irises) {
+      m.morphTargetInfluences[m.morphTargetDictionary.pupilSlit] = clamp(1 - open * 2, 0, 1)
+      m.morphTargetInfluences[m.morphTargetDictionary.pupilWide] = clamp(open * 2 - 1, 0, 1)
+    }
+  }
+
+  /** 明るさに目を慣らし、その明るさでのふだんの瞳の開きを返す。まぶしい時はすぐ細く、暗くなった時はゆっくり開く。 */
+  adapt(dt) {
+    const E = this.lit
+    dt = Math.max(0, dt)
+    if ((E.wait -= dt) <= 0) { E.wait = 0.2; E.to = this.light ?? this.gauge() }
+    E.x = E.x === null ? E.to : E.x + (E.to - E.x) * (1 - Math.exp(-dt / (E.to > E.x ? 0.25 : 1.1)))
+    return 0.95 - 0.88 * E.x
+  }
+
+  /** 見ている人（カメラ）の位置を毎コマ渡す。ときどき自分から見て、目が合うと瞳が一瞬だけぱっと開く。 */
   watch(point) { this.viewer = point ? (this.viewer ?? new V3()).copy(point) : null; return this }
 
   /** まばたき。slow を大きくすると、ゆっくり目を閉じる。 */
@@ -581,7 +628,7 @@ export class Figaro {
     })
     const closed = this.faces[0].morphTargetInfluences[0]
     for (const n of ['eyeL', 'eyeR']) { this.#bend(n, -ep, ey); B[n].position.z -= 0.0022 * closed }   // 閉じる間は眼球がわずかに引く
-    // 目が合う：両目の向きが見る人へ 10 度以内で 0.25 秒続いたら、瞳がぎゅっと開き、ゆっくり戻る
+    // 目が合う：両目の向きが見る人へ 10 度以内で 0.25 秒続いたら、瞳が一瞬ぱっと開いて、すぐ戻る
     let near = false
     if (this.viewer && can && closed < 0.5) {
       const e = Figaro.v.setFromMatrixPosition(B.head.matrixWorld), to = Figaro.u.copy(this.viewer).sub(e), far = to.length()
@@ -594,13 +641,9 @@ export class Figaro {
     if (near && M.on > 0.25) M.off = 0
     M.age += dt
     if (M.blink && M.age > M.blink) { M.blink = 0; if (near) this.blink(6) }
-    const glow = M.age < 0.45 ? 1 : Math.exp(-(M.age - 0.45) / 0.8)
-    this.pupil.w = M.age < 0.45 ? 16 : 7
-    const open = this.pupil.step(clamp(0.95 - this.light * 0.85 + this.excite * 0.6 + glow * 0.55, 0, 1), dt)
-    for (const m of this.irises) {
-      m.morphTargetInfluences[m.morphTargetDictionary.pupilSlit] = clamp(1 - open * 2, 0, 1)
-      m.morphTargetInfluences[m.morphTargetDictionary.pupilWide] = clamp(open * 2 - 1, 0, 1)
-    }
+    const flash = M.age < 0.16 ? 1 : Math.exp(-(M.age - 0.16) / 0.14)
+    this.pupil.w = M.age < 0.16 ? 34 : 18
+    this.iris(clamp(this.pupil.step(clamp(this.adapt(dt) + this.excite * 0.6 + flash * 0.55, 0, 1), dt), 0, 1))
 
     // 耳：ときどき片方だけぴくりと動く
     const E = this.twitch
@@ -647,4 +690,4 @@ export class Whim {
     else { c.play(r < 0.5 ? 'lie' : 'stretch') }
   }
 }
-Figaro.q = new Q4(); Figaro.e = new THREE.Euler(); Figaro.v = new V3(); Figaro.u = new V3(); Figaro.up = new V3(0, 1, 0)
+Figaro.q = new Q4(); Figaro.e = new THREE.Euler(); Figaro.v = new V3(); Figaro.u = new V3(); Figaro.w = new V3(); Figaro.n = new V3(); Figaro.m = new V3(); Figaro.up = new V3(0, 1, 0)

@@ -26,6 +26,7 @@ button:focus-visible{outline:3px solid #b98a14;outline-offset:2px}
 #bar{width:200px;height:8px;border-radius:4px;background:#bfa686;overflow:hidden}
 #bar i{display:block;height:100%;width:0;background:#5c4636}
 @media(max-width:480px){button{padding:0 12px;font-size:14px}}
+.night header{color:#f3ebe0}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 </head>
@@ -98,13 +99,15 @@ const read = async (url, size) => {
   for (;;) { const { done, value } = await s.read(); if (done) break; parts.push(value); n += value.length; $('fill').style.width = Math.min(100, n / size * 100) + '%' }
   return new Blob(parts).arrayBuffer()
 }
-let cat, whim
+let cat, whim, night = 0, dusk = 0
+const day = new THREE.Color('#cdb596'), dark = new THREE.Color('#3a343b')
 const asks = [['おすわり', 'sit'], ['香箱', 'lie'], ['ねんね', 'sleep'], ['毛づくろい', 'groom'], ['のび', 'stretch'], ['あくび', 'yawn'], ['ジャンプ', 'jump'], ['立つ', 'idle']]
-$('nav').innerHTML = asks.map(([t, n]) => `<button id="b-${n}">${t}</button>`).join('') + '<button id="free" aria-pressed="true">気まま</button><button id="coat">夏毛にする</button>'
+$('nav').innerHTML = asks.map(([t, n]) => `<button id="b-${n}">${t}</button>`).join('') + '<button id="free" aria-pressed="true">気まま</button><button id="coat">夏毛にする</button><button id="dim">部屋を暗くする</button>'
 $('nav').addEventListener('click', (e) => {
   const id = e.target.id
   if (!cat || !id) return
   if (id === 'coat') { const w = cat.winter < 0.5 ? 1 : 0; cat.season(w); e.target.textContent = w ? '夏毛にする' : '冬毛にする' }
+  else if (id === 'dim') { night = night ? 0 : 1; document.body.classList.toggle('night', !!night); e.target.textContent = night ? '部屋を明るくする' : '部屋を暗くする' }
   else if (id === 'free') { const on = e.target.ariaPressed !== 'true'; e.target.ariaPressed = on; if (on) whim.wait = 0.5 }
   else if (id.startsWith('b-')) { whim.hold(id === 'b-sleep' ? 40 : 16); cat.play(id.slice(2)) }
 })
@@ -138,6 +141,11 @@ const frame = (now, step) => {
   if (!step && slow > 0.6 && (dpr > 1 || cat.detail > 0.5)) { if (cat.detail > 0.5) cat.detail -= 0.25; else { dpr = Math.max(1, dpr - 0.25); gl.setPixelRatio(dpr); fit() } slow = 0 }
   if ($('free').ariaPressed === 'true') whim.update(dt)
   if ((seen -= dt) > 0) { ray.ray.at(cam.position.distanceTo(orbit.target) * 0.72, eye); eye.y = Math.max(eye.y, 0.03); cat.lookAt(eye) } else cat.lookAt(null)
+  if (Math.abs(night - dusk) > 1e-3) {
+    dusk += (night - dusk) * (1 - Math.exp(-dt * 6))
+    sun.intensity = 2.7 * 0.12 ** dusk; rim.intensity = 0.9 * 0.4 ** dusk; scene.environmentIntensity = 0.55 * 0.3 ** dusk
+    scene.background.lerpColors(day, dark, dusk); scene.fog.color.copy(scene.background)
+  }
   cat.watch(cam.position)
   cat.update(dt)
   mid.set(cat.object.position.x, 0.17, cat.object.position.z)
@@ -150,7 +158,7 @@ const frame = (now, step) => {
   gl.render(scene, cam)
 }
 try {
-  cat = await Figaro.open(await read('./figaro-web.bin', 3580061), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
+  cat = await Figaro.open(await read('./figaro-web.bin', 3591130), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder))
   cat.object.rotation.y = 0.35
   // 毛は今日の日付に合わせる
   cat.season(Figaro.seasonOf(), true); $('coat').textContent = cat.winter < 0.5 ? '冬毛にする' : '夏毛にする'
