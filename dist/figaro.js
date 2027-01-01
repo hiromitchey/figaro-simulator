@@ -324,7 +324,7 @@ export class Figaro {
     this.light = null           // 明るさ 0（暗い＝瞳が丸い）〜1（まぶしい＝細い）。null なら、まわりの照明から自分で測る
     this.lit = { x: null, to: 0.55, wait: 0, list: null, age: 0 }      // 目が慣れている明るさ、いまの明るさ、次に測るまで、照明の一覧
     this.excite = 0
-    this.pupil = new Spring(18, 0.95)
+    this.pupil = new Spring(45, 1)
     this.viewer = null          // 見ている人の目の位置
     this.meet = { on: 0, off: 9, age: 9, blink: 0, glance: 0, next: 3 }
     this.lid = { at: 2, t: 9, slow: 1 }
@@ -488,12 +488,12 @@ export class Figaro {
     }
   }
 
-  /** 明るさに目を慣らし、その明るさでのふだんの瞳の開きを返す。まぶしい時はすぐ細く、暗くなった時はゆっくり開く。 */
+  /** 明るさに目を慣らし、その明るさでのふだんの瞳の開きを返す。どちらも一瞬で変わり、細くなるほうがさらに速い。 */
   adapt(dt) {
     const E = this.lit
     dt = Math.max(0, dt)
-    if ((E.wait -= dt) <= 0) { E.wait = 0.2; E.to = this.light ?? this.gauge() }
-    E.x = E.x === null ? E.to : E.x + (E.to - E.x) * (1 - Math.exp(-dt / (E.to > E.x ? 0.25 : 1.1)))
+    if ((E.wait -= dt) <= 0) { E.wait = 0.05; E.to = this.light ?? this.gauge() }
+    E.x = E.x === null ? E.to : E.x + (E.to - E.x) * (1 - Math.exp(-dt / (E.to > E.x ? 0.06 : 0.12)))
     return 0.95 * (1 - E.x) ** 1.5
   }
 
@@ -673,8 +673,8 @@ export class Figaro {
     if (near && M.on > 0.25) M.off = 0
     M.age += dt
     if (M.blink && M.age > M.blink) { M.blink = 0; if (near) this.blink(6) }
-    const flash = M.age < 0.16 ? 1 : Math.exp(-(M.age - 0.16) / 0.14)
-    this.pupil.w = M.age < 0.16 ? 34 : 18
+    const flash = M.age < 0.09 ? 1 : Math.exp(-(M.age - 0.09) / 0.05)
+    this.pupil.w = M.age < 0.09 ? 70 : 45
     this.iris(clamp(this.pupil.step(clamp(this.adapt(dt) + this.excite * 0.6 + flash * 0.55, 0, 1), dt), 0, 1))
 
     // 耳：ときどき片方だけぴくりと動く
